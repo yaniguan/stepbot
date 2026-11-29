@@ -62,12 +62,14 @@ from stepbot.models import (
 )
 from stepbot.wells import resolve_serial_wells, resolve_well_refs
 
+_torch: Any
 try:
-    import torch as _torch
+    import torch as _torch_mod
 
+    _torch = _torch_mod
     HAS_TORCH = True
 except ImportError:  # pragma: no cover
-    _torch = None  # type: ignore[assignment]
+    _torch = None
     HAS_TORCH = False
 
 MAX_DECK_SLOTS = 16
