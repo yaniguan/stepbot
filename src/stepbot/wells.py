@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from stepbot.models import DeckItem, ValidationError, WellRef
 
@@ -75,7 +76,8 @@ def _parse_well_coord(well: str) -> tuple[int, int]:
 
 
 def _validate_well_exists(item: DeckItem, well: str) -> None:
-    if well not in item.spec.well_grid:
+    if well not in item.spec.well_to_idx:
+        _parse_well_coord(well)
         raise ValidationError(
             f"Well '{well}' does not exist on labware '{item.alias}' ({item.load_name})"
         )
@@ -98,38 +100,49 @@ def _expand_range(
 ) -> list[WellRef]:
     """Expand a rectangular 2D well range in row-major ('row', default) or column-major ('col') order."""
     _validate_well_order(well_order)
-    _parse_well_coord(start_well)
-    _parse_well_coord(end_well)
-    _validate_well_exists(item, start_well)
-    _validate_well_exists(item, end_well)
-    r1, c1 = item.spec.well_grid[start_well]
-    r2, c2 = item.spec.well_grid[end_well]
+    spec = item.spec
+    if start_well not in spec.well_to_idx:
+        _parse_well_coord(start_well)
+        _validate_well_exists(item, start_well)
+    if end_well not in spec.well_to_idx:
+        _parse_well_coord(end_well)
+        _validate_well_exists(item, end_well)
+    r1, c1 = spec.well_grid[start_well]
+    r2, c2 = spec.well_grid[end_well]
     if r1 > r2 or c1 > c2:
         raise ValidationError(
             f"Invalid well range '{item.alias}:{start_well}-{end_well}': start must precede end "
             f"(2D ranges expand {well_order}-major; pass well_order: 'col' or '{item.alias}:col:1-2' for column-major)"
         )
-    coord_to_name = {coord: name for name, coord in item.spec.well_grid.items()}
+    coord_to_name = spec.coord_to_well
     refs: list[WellRef] = []
     if well_order == "row":
-        coords = [(r, c) for r in range(r1, r2 + 1) for c in range(c1, c2 + 1)]
+        for r in range(r1, r2 + 1):
+            for c in range(c1, c2 + 1):
+                name = coord_to_name.get((r, c))
+                if name is None:
+                    raise ValidationError(
+                        f"Non-rectangular well range '{item.alias}:{start_well}-{end_well}' on '{item.load_name}'"
+                    )
+                refs.append(item.well_ref(name))
     else:
-        coords = [(r, c) for c in range(c1, c2 + 1) for r in range(r1, r2 + 1)]
-    for coord in coords:
-        name = coord_to_name.get(coord)
-        if name is None:
-            raise ValidationError(
-                f"Non-rectangular well range '{item.alias}:{start_well}-{end_well}' on '{item.load_name}'"
-            )
-        refs.append(WellRef(item.alias, name))
+        for c in range(c1, c2 + 1):
+            for r in range(r1, r2 + 1):
+                name = coord_to_name.get((r, c))
+                if name is None:
+                    raise ValidationError(
+                        f"Non-rectangular well range '{item.alias}:{start_well}-{end_well}' on '{item.load_name}'"
+                    )
+                refs.append(item.well_ref(name))
     return refs
 
 
 def _expand_axis_selector(item: DeckItem, axis: str, selector: str, raw_token: str) -> list[WellRef]:
     """Expand explicit '<labware>:col:1-2' or '<labware>:row:A-B' selectors."""
-    max_row = max(r for r, _ in item.spec.well_grid.values())
-    max_col = max(c for _, c in item.spec.well_grid.values())
-    coord_to_name = {coord: name for name, coord in item.spec.well_grid.items()}
+    spec = item.spec
+    max_row = spec.max_row
+    max_col = spec.max_col
+    coord_to_name = spec.coord_to_well
     refs: list[WellRef] = []
 
     for part in selector.split(","):
@@ -156,7 +169,7 @@ def _expand_axis_selector(item: DeckItem, axis: str, selector: str, raw_token: s
                         raise ValidationError(
                             f"Non-rectangular column '{c + 1}' on '{item.load_name}'"
                         )
-                    refs.append(WellRef(item.alias, name))
+                    refs.append(item.well_ref(name))
         else:
             if "-" in part:
                 bounds = part.split("-")
@@ -177,7 +190,7 @@ def _expand_axis_selector(item: DeckItem, axis: str, selector: str, raw_token: s
                         raise ValidationError(
                             f"Non-rectangular row in '{raw_token}' on '{item.load_name}'"
                         )
-                    refs.append(WellRef(item.alias, name))
+                    refs.append(item.well_ref(name))
     return refs
 
 
@@ -195,13 +208,40 @@ def resolve_well_refs(
     Opentrons column-major traversal ('A1..H1, A2..H2').
     """
     _validate_well_order(well_order)
-    tokens = [raw] if isinstance(raw, str) else list(raw)
+    if isinstance(raw, str):
+        # Fast path for single well token '<labware>:<well>' without ranges or lists
+        colon_idx = raw.find(":")
+        if colon_idx > 0 and "," not in raw and "-" not in raw:
+            lw_cand = raw[:colon_idx].strip()
+            w_cand = raw[colon_idx + 1 :].strip()
+            item_fast = deck.get(lw_cand)
+            if (
+                item_fast is not None
+                and (allow_tiprack or not item_fast.spec.is_tiprack)
+                and w_cand in item_fast.spec.well_to_idx
+            ):
+                return [item_fast.well_ref(w_cand)]
+        tokens: list[Any] = [raw]
+    else:
+        tokens = list(raw)
     if not tokens:
         raise ValidationError("Well reference list cannot be empty")
     result: list[WellRef] = []
     for token in tokens:
         if not isinstance(token, str):
             raise ValidationError(f"Well reference must be a string, got {type(token).__name__}")
+        colon_idx = token.find(":")
+        if colon_idx > 0 and "," not in token and "-" not in token:
+            lw_cand = token[:colon_idx].strip()
+            w_cand = token[colon_idx + 1 :].strip()
+            item_fast = deck.get(lw_cand)
+            if (
+                item_fast is not None
+                and (allow_tiprack or not item_fast.spec.is_tiprack)
+                and w_cand in item_fast.spec.well_to_idx
+            ):
+                result.append(item_fast.well_ref(w_cand))
+                continue
         labware_alias, expr = split_labware_and_wells(token)
         if labware_alias not in deck:
             raise ValidationError(f"Unknown labware '{labware_alias}' in '{token}'")
@@ -217,6 +257,7 @@ def resolve_well_refs(
                 raise ValidationError(f"Empty {axis} selector in '{token}'")
             result.extend(_expand_axis_selector(item, axis, selector, token))
             continue
+        well_to_idx = item.spec.well_to_idx
         for part in expr.split(","):
             part = part.strip()
             if not part:
@@ -227,10 +268,12 @@ def resolve_well_refs(
                     raise ValidationError(f"Invalid well range '{part}' in '{token}'")
                 start_w, end_w = bounds[0].strip(), bounds[1].strip()
                 result.extend(_expand_range(item, start_w, end_w, well_order=well_order))
+            elif part in well_to_idx:
+                result.append(item.well_ref(part))
             else:
                 _parse_well_coord(part)
                 _validate_well_exists(item, part)
-                result.append(WellRef(labware_alias, part))
+                result.append(item.well_ref(part))
     return result
 
 
@@ -249,8 +292,9 @@ def resolve_serial_wells(
         )
     start = refs[0]
     item = deck[start.labware]
-    row, col = item.spec.well_grid[start.well]
-    coord_to_name = {coord: name for name, coord in item.spec.well_grid.items()}
+    spec = item.spec
+    row, col = spec.well_grid[start.well]
+    coord_to_name = spec.coord_to_well
     series: list[WellRef] = []
     for idx in range(count):
         if direction == "row":
@@ -267,5 +311,5 @@ def resolve_serial_wells(
                 f"dilution_series of {count} wells from '{start.labware}:{start.well}' "
                 f"exceeds labware grid ({item.load_name})"
             )
-        series.append(WellRef(start.labware, well_name))
+        series.append(item.well_ref(well_name))
     return series

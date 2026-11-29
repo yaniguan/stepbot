@@ -74,31 +74,36 @@ class CheckResult:
 
 
 class _MockTrash:
+    __slots__ = ("slot", "_repr_str")
+
     def __init__(self, slot: DeckSlot = 12) -> None:
         self.slot = slot
+        self._repr_str = f"Trash Bin on slot {slot}"
 
     def __repr__(self) -> str:
-        return f"Trash Bin on slot {self.slot}"
+        return self._repr_str
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _MockLiquid:
     name: str
     description: str | None = None
     display_color: str | None = None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _MockLocation:
     well: _MockWell
     anchor: str
     offset_mm: float | None = None
 
     def __str__(self) -> str:
-        return str(self.well)
+        return self.well._display_str
 
 
 class _MockFlowRate:
+    __slots__ = ("aspirate", "dispense", "blow_out")
+
     def __init__(
         self,
         aspirate: float = 92.86,
@@ -110,20 +115,55 @@ class _MockFlowRate:
         self.blow_out = blow_out
 
 
-@dataclass(eq=False)
 class _MockWell:
-    labware_name: str
-    slot: DeckSlot
-    well_name: str
-    max_volume: float
-    api_level: tuple[int, int] = (2, 16)
-    has_tip: bool = False
-    touch_tip_disabled: bool = False
-    volume: float = field(default=0.0)
-    _touched: bool = field(default=False)
+    __slots__ = (
+        "_labware",
+        "well_idx",
+        "labware_name",
+        "slot",
+        "well_name",
+        "max_volume",
+        "api_level",
+        "touch_tip_disabled",
+        "volume",
+        "_touched",
+        "_display_str",
+    )
+
+    def __init__(
+        self,
+        labware: _MockLabware,
+        well_idx: int,
+        labware_name: str,
+        slot: DeckSlot,
+        well_name: str,
+        max_volume: float,
+        *,
+        api_level: tuple[int, int] = (2, 16),
+        touch_tip_disabled: bool = False,
+    ) -> None:
+        self._labware = labware
+        self.well_idx = well_idx
+        self.labware_name = labware_name
+        self.slot = slot
+        self.well_name = well_name
+        self.max_volume = max_volume
+        self.api_level = api_level
+        self.touch_tip_disabled = touch_tip_disabled
+        self.volume = 0.0
+        self._touched = False
+        self._display_str = f"{well_name} of {labware_name} on slot {slot}"
+
+    @property
+    def has_tip(self) -> bool:
+        return bool(self._labware._tip_present[self.well_idx])
+
+    @has_tip.setter
+    def has_tip(self, val: bool) -> None:
+        self._labware._tip_present[self.well_idx] = 1 if val else 0
 
     def __str__(self) -> str:
-        return f"{self.well_name} of {self.labware_name} on slot {self.slot}"
+        return self._display_str
 
     def load_liquid(self, liquid: _MockLiquid, volume: float) -> None:
         if self.api_level < _MIN_LIQUID_API_LEVEL:
@@ -134,7 +174,7 @@ class _MockWell:
         vol = _require_finite_num(volume, "Liquid volume")
         if vol < 0 or vol > self.max_volume + VOLUME_TOLERANCE:
             raise ValueError(
-                f"Cannot load {vol} uL of '{liquid.name}' into {self}: "
+                f"Cannot load {vol} uL of '{liquid.name}' into {self._display_str}: "
                 f"well capacity is {self.max_volume} uL"
             )
         self.volume = vol
@@ -154,9 +194,10 @@ class _MockWell:
             raise ValueError(f"Aspirate volume must be a non-negative number, got {volume!r}")
         if vol > self.volume + VOLUME_TOLERANCE:
             raise ValueError(
-                f"Cannot aspirate {vol} uL from {self}: well holds only {self.volume:.2f} uL"
+                f"Cannot aspirate {vol} uL from {self._display_str}: well holds only {self.volume:.2f} uL"
             )
-        self.volume = max(0.0, self.volume - vol)
+        rem = self.volume - vol
+        self.volume = rem if rem > 0.0 else 0.0
         self._touched = True
 
     def _add_volume(self, volume: float) -> None:
@@ -165,7 +206,7 @@ class _MockWell:
             raise ValueError(f"Dispense volume must be a non-negative number, got {volume!r}")
         if self.volume + vol > self.max_volume + VOLUME_TOLERANCE:
             raise ValueError(
-                f"Cannot dispense {vol} uL into {self}: would hold "
+                f"Cannot dispense {vol} uL into {self._display_str}: would hold "
                 f"{self.volume + vol:.2f} uL, above well capacity {self.max_volume} uL"
             )
         self.volume += vol
@@ -173,6 +214,17 @@ class _MockWell:
 
 
 class _MockLabware:
+    __slots__ = (
+        "load_name",
+        "slot",
+        "spec",
+        "_api_level",
+        "_wells",
+        "_tip_present",
+        "_next_tip_idx",
+        "_next_col_idx",
+    )
+
     def __init__(
         self,
         load_name: str,
@@ -184,28 +236,54 @@ class _MockLabware:
         self.load_name = load_name
         self.slot = slot
         self.spec = spec
-        self._wells = {
-            w: _MockWell(
-                load_name,
-                slot,
-                w,
-                spec.max_volume_for(w),
-                api_level=api_level,
-                has_tip=spec.is_tiprack,
-                touch_tip_disabled=spec.touch_tip_disabled,
+        self._api_level = api_level
+        self._wells: dict[str, _MockWell] = {}
+        n_wells = len(spec.wells)
+        self._tip_present = bytearray(b"\x01" * n_wells) if spec.is_tiprack else bytearray(n_wells)
+        self._next_tip_idx = 0
+        self._next_col_idx = 0
+
+    def _well_by_idx(self, idx: int) -> _MockWell:
+        w_name = self.spec.wells[idx]
+        well = self._wells.get(w_name)
+        if well is None:
+            well = _MockWell(
+                self,
+                idx,
+                self.load_name,
+                self.slot,
+                w_name,
+                self.spec.well_capacities[idx],
+                api_level=self._api_level,
+                touch_tip_disabled=self.spec.touch_tip_disabled,
             )
-            for w in spec.wells
-        }
+            self._wells[w_name] = well
+        return well
 
     def __getitem__(self, well_name: str) -> _MockWell:
-        if well_name not in self._wells:
+        well = self._wells.get(well_name)
+        if well is not None:
+            return well
+        idx = self.spec.well_to_idx.get(well_name)
+        if idx is None:
             raise KeyError(
                 f"Well '{well_name}' not found in '{self.load_name}' on slot {self.slot}"
             )
-        return self._wells[well_name]
+        well = _MockWell(
+            self,
+            idx,
+            self.load_name,
+            self.slot,
+            well_name,
+            self.spec.well_capacities[idx],
+            api_level=self._api_level,
+            touch_tip_disabled=self.spec.touch_tip_disabled,
+        )
+        self._wells[well_name] = well
+        return well
 
     def wells(self) -> list[_MockWell]:
-        return [self._wells[w] for w in self.spec.wells]
+        return [self._well_by_idx(i) for i in range(len(self.spec.wells))]
 
 
 def _unwrap_well_target(location: Any, action: str) -> _MockWell:
@@ -263,22 +341,27 @@ class _MockInstrumentContext:
         channels = self.spec.channels
         if channels == 1:
             for rack in self.tip_racks:
-                for well in rack.wells():
-                    if well.has_tip:
-                        return well.max_volume
+                tips = rack._tip_present
+                n_w = len(tips)
+                idx = rack._next_tip_idx
+                while idx < n_w and not tips[idx]:
+                    idx += 1
+                rack._next_tip_idx = idx
+                if idx < n_w:
+                    return rack.spec.well_capacities[idx]
             return None
         for rack in self.tip_racks:
-            max_col = max(c for _, c in rack.spec.well_grid.values())
-            for col in range(max_col + 1):
-                entries = sorted(
-                    (r, w_name)
-                    for w_name, (r, c) in rack.spec.well_grid.items()
-                    if c == col
-                )
-                if len(entries) == channels:
-                    cand = [rack[w_name] for _, w_name in entries]
-                    if all(w.has_tip for w in cand):
-                        return cand[0].max_volume
+            tips = rack._tip_present
+            col_indices = rack.spec.col_well_indices
+            n_cols = len(col_indices)
+            col = rack._next_col_idx
+            while col < n_cols:
+                c_idx = col_indices[col]
+                if len(c_idx) == channels and all(tips[i] for i in c_idx):
+                    rack._next_col_idx = col
+                    return rack.spec.well_capacities[c_idx[0]]
+                col += 1
+            rack._next_col_idx = col
         return None
 
     def _active_working_volume(self, new_tip: str) -> float:
@@ -321,21 +404,20 @@ class _MockInstrumentContext:
         lw = self._ctx._slots.get(well.slot)
         if lw is None:
             raise ValueError(f"{action} target well is not on an active deck labware")
-        row, col = lw.spec.well_grid[well.well_name]
+        spec = lw.spec
+        row, col = spec.well_grid[well.well_name]
         if row != 0:
             raise ValueError(
                 f"{action} with {channels}-channel pipette must target row 'A' column heads, "
                 f"got '{well.well_name}'"
             )
-        col_entries = sorted(
-            (r, w_name) for w_name, (r, c) in lw.spec.well_grid.items() if c == col
-        )
-        if len(col_entries) == 1:
+        c_indices = spec.col_well_indices[col]
+        if len(c_indices) == 1:
             return [well], channels
-        if len(col_entries) == channels and [r for r, _ in col_entries] == list(range(channels)):
-            return [lw[w_name] for _, w_name in col_entries], 1
+        if len(c_indices) == channels and spec.col_is_contiguous_rows[col]:
+            return [lw._well_by_idx(i) for i in c_indices], 1
         raise ValueError(
-            f"{action} with {channels}-channel pipette cannot address {len(col_entries)}-row "
+            f"{action} with {channels}-channel pipette cannot address {len(c_indices)}-row "
             f"labware '{lw.load_name}'"
         )
 
@@ -352,67 +434,81 @@ class _MockInstrumentContext:
                 raise RuntimeError(f"No tip available at {location}")
         channels = self.spec.channels
         if channels == 1:
-            target: _MockWell | None = None
             if loc_well is not None:
                 if not loc_well.has_tip:
                     raise RuntimeError(f"No tip available at {loc_well}")
-                target = loc_well
-            else:
-                for rack in self.tip_racks:
-                    for well in rack.wells():
-                        if well.has_tip:
-                            target = well
-                            break
-                    if target is not None:
-                        break
-            if target is None:
-                raise RuntimeError(
-                    f"Out of tips for pipette '{self.model}' ({self.mount}) after {self.tips_used} tips"
-                )
-            target.has_tip = False
-            self.tips_used += 1
-            self.has_tip = True
-            self._mounted_tip_max_volume = target.max_volume
-            self.current_volume = 0.0
-            self._air_gap_volume = 0.0
-            self._log.append(f"Picking up tip from {target}")
-            return
+                loc_well.has_tip = False
+                self.tips_used += 1
+                self.has_tip = True
+                self._mounted_tip_max_volume = loc_well.max_volume
+                self.current_volume = 0.0
+                self._air_gap_volume = 0.0
+                self._log.append(f"Picking up tip from {loc_well._display_str}")
+                return
+            for rack in self.tip_racks:
+                tips = rack._tip_present
+                n_w = len(tips)
+                idx = rack._next_tip_idx
+                while idx < n_w and not tips[idx]:
+                    idx += 1
+                if idx < n_w:
+                    tips[idx] = 0
+                    rack._next_tip_idx = idx + 1
+                    self.tips_used += 1
+                    self.has_tip = True
+                    self._mounted_tip_max_volume = rack.spec.well_capacities[idx]
+                    self.current_volume = 0.0
+                    self._air_gap_volume = 0.0
+                    self._log.append(
+                        f"Picking up tip from {rack.spec.wells[idx]} of {rack.load_name} on slot {rack.slot}"
+                    )
+                    return
+                rack._next_tip_idx = idx
+            raise RuntimeError(
+                f"Out of tips for pipette '{self.model}' ({self.mount}) after {self.tips_used} tips"
+            )
 
         # 8-channel column pickup across rows A..H
-        col_wells: list[_MockWell] | None = None
         if loc_well is not None:
             resolved, mult = self._resolve_well_channels(loc_well, "pick_up_tip")
             if mult != 1 or len(resolved) != channels or not all(w.has_tip for w in resolved):
                 raise RuntimeError(f"No full {channels}-tip column available at {loc_well}")
-            col_wells = resolved
-        else:
-            for rack in self.tip_racks:
-                max_col = max(c for _, c in rack.spec.well_grid.values())
-                for col in range(max_col + 1):
-                    entries = sorted(
-                        (r, w_name)
-                        for w_name, (r, c) in rack.spec.well_grid.items()
-                        if c == col
+            for w in resolved:
+                w.has_tip = False
+            self.tips_used += channels
+            self.has_tip = True
+            self._mounted_tip_max_volume = resolved[0].max_volume
+            self.current_volume = 0.0
+            self._air_gap_volume = 0.0
+            self._log.append(f"Picking up tip from {resolved[0]._display_str}")
+            return
+
+        for rack in self.tip_racks:
+            tips = rack._tip_present
+            col_indices = rack.spec.col_well_indices
+            n_cols = len(col_indices)
+            col = rack._next_col_idx
+            while col < n_cols:
+                c_idx = col_indices[col]
+                if len(c_idx) == channels and all(tips[i] for i in c_idx):
+                    for i in c_idx:
+                        tips[i] = 0
+                    rack._next_col_idx = col + 1
+                    head_idx = c_idx[0]
+                    self.tips_used += channels
+                    self.has_tip = True
+                    self._mounted_tip_max_volume = rack.spec.well_capacities[head_idx]
+                    self.current_volume = 0.0
+                    self._air_gap_volume = 0.0
+                    self._log.append(
+                        f"Picking up tip from {rack.spec.wells[head_idx]} of {rack.load_name} on slot {rack.slot}"
                     )
-                    if len(entries) == channels:
-                        cand = [rack[w_name] for _, w_name in entries]
-                        if all(w.has_tip for w in cand):
-                            col_wells = cand
-                            break
-                if col_wells is not None:
-                    break
-        if col_wells is None:
-            raise RuntimeError(
-                f"Out of tips for pipette '{self.model}' ({self.mount}) after {self.tips_used} tips"
-            )
-        for w in col_wells:
-            w.has_tip = False
-        self.tips_used += channels
-        self.has_tip = True
-        self._mounted_tip_max_volume = col_wells[0].max_volume
-        self.current_volume = 0.0
-        self._air_gap_volume = 0.0
-        self._log.append(f"Picking up tip from {col_wells[0]}")
+                    return
+                col += 1
+            rack._next_col_idx = col
+        raise RuntimeError(
+            f"Out of tips for pipette '{self.model}' ({self.mount}) after {self.tips_used} tips"
+        )
 
     def drop_tip(self) -> None:
         self._require_tip("drop_tip")
@@ -934,51 +1030,43 @@ def _validate_safe_ast_target(target: ast.expr, *, allow_attr: bool = True) -> N
 
 
 def _validate_safe_ast_expr(expr: ast.expr) -> None:
-    if isinstance(expr, ast.Constant):
+    t = type(expr)
+    if t is ast.Constant:
+        assert isinstance(expr, ast.Constant)
         if isinstance(expr.value, (str, int, float, bool)) or expr.value is None:
             return
         raise ValueError(f"Unsupported constant type at line {expr.lineno}")
-    if isinstance(expr, ast.Name):
+    if t is ast.Name:
+        assert isinstance(expr, ast.Name)
         if expr.id.startswith("_"):
             raise ValueError(
                 f"Disallowed private/dunder name '{expr.id}' at line {expr.lineno}"
             )
         return
-    if isinstance(expr, (ast.List, ast.Tuple)):
-        for elt in expr.elts:
-            _validate_safe_ast_expr(elt)
+    if t is ast.Call:
+        assert isinstance(expr, ast.Call)
+        if type(expr.func) is not ast.Attribute:
+            func_desc = (
+                expr.func.id if isinstance(expr.func, ast.Name) else type(expr.func).__name__
+            )
+            raise ValueError(
+                f"Disallowed direct function call '{func_desc}' in protocol check "
+                f"(line {expr.lineno})"
+            )
+        _validate_safe_ast_expr(expr.func)
+        for arg in expr.args:
+            if type(arg) is ast.Starred:
+                assert isinstance(arg, ast.Starred)
+                _validate_safe_ast_expr(arg.value)
+            else:
+                _validate_safe_ast_expr(arg)
+        for kw in expr.keywords:
+            if kw.arg is None or kw.arg.startswith("_"):
+                raise ValueError(f"Unsupported keyword argument at line {expr.lineno}")
+            _validate_safe_ast_expr(kw.value)
         return
-    if isinstance(expr, ast.Dict):
-        for k_node, v_node in zip(expr.keys, expr.values):
-            if k_node is None:
-                raise ValueError(f"Dict unpacking is not supported (line {expr.lineno})")
-            _validate_safe_ast_expr(k_node)
-            _validate_safe_ast_expr(v_node)
-        return
-    if isinstance(expr, ast.UnaryOp):
-        if not isinstance(expr.op, (ast.UAdd, ast.USub)):
-            raise ValueError(f"Unsupported unary operator at line {expr.lineno}")
-        _validate_safe_ast_expr(expr.operand)
-        return
-    if isinstance(expr, ast.BinOp):
-        if not isinstance(expr.op, (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv)):
-            raise ValueError(f"Unsupported binary operator at line {expr.lineno}")
-        _validate_safe_ast_expr(expr.left)
-        _validate_safe_ast_expr(expr.right)
-        return
-    if isinstance(expr, ast.Subscript):
-        _validate_safe_ast_expr(expr.value)
-        if isinstance(expr.slice, ast.Slice):
-            if expr.slice.lower is not None:
-                _validate_safe_ast_expr(expr.slice.lower)
-            if expr.slice.upper is not None:
-                _validate_safe_ast_expr(expr.slice.upper)
-            if expr.slice.step is not None:
-                _validate_safe_ast_expr(expr.slice.step)
-        else:
-            _validate_safe_ast_expr(expr.slice)
-        return
-    if isinstance(expr, ast.Attribute):
+    if t is ast.Attribute:
+        assert isinstance(expr, ast.Attribute)
         if expr.attr.startswith("_"):
             raise ValueError(
                 f"Disallowed private/dunder attribute '{expr.attr}' at line {expr.lineno}"
@@ -989,25 +1077,45 @@ def _validate_safe_ast_expr(expr: ast.expr) -> None:
             )
         _validate_safe_ast_expr(expr.value)
         return
-    if isinstance(expr, ast.Call):
-        if not isinstance(expr.func, ast.Attribute):
-            func_desc = (
-                expr.func.id if isinstance(expr.func, ast.Name) else type(expr.func).__name__
-            )
-            raise ValueError(
-                f"Disallowed direct function call '{func_desc}' in protocol check "
-                f"(line {expr.lineno})"
-            )
-        _validate_safe_ast_expr(expr.func)
-        for arg in expr.args:
-            if isinstance(arg, ast.Starred):
-                _validate_safe_ast_expr(arg.value)
-            else:
-                _validate_safe_ast_expr(arg)
-        for kw in expr.keywords:
-            if kw.arg is None or kw.arg.startswith("_"):
-                raise ValueError(f"Unsupported keyword argument at line {expr.lineno}")
-            _validate_safe_ast_expr(kw.value)
+    if t is ast.Subscript:
+        assert isinstance(expr, ast.Subscript)
+        _validate_safe_ast_expr(expr.value)
+        if type(expr.slice) is ast.Slice:
+            assert isinstance(expr.slice, ast.Slice)
+            if expr.slice.lower is not None:
+                _validate_safe_ast_expr(expr.slice.lower)
+            if expr.slice.upper is not None:
+                _validate_safe_ast_expr(expr.slice.upper)
+            if expr.slice.step is not None:
+                _validate_safe_ast_expr(expr.slice.step)
+        else:
+            _validate_safe_ast_expr(expr.slice)
+        return
+    if t is ast.List or t is ast.Tuple:
+        assert isinstance(expr, (ast.List, ast.Tuple))
+        for elt in expr.elts:
+            _validate_safe_ast_expr(elt)
+        return
+    if t is ast.Dict:
+        assert isinstance(expr, ast.Dict)
+        for k_node, v_node in zip(expr.keys, expr.values):
+            if k_node is None:
+                raise ValueError(f"Dict unpacking is not supported (line {expr.lineno})")
+            _validate_safe_ast_expr(k_node)
+            _validate_safe_ast_expr(v_node)
+        return
+    if t is ast.UnaryOp:
+        assert isinstance(expr, ast.UnaryOp)
+        if not isinstance(expr.op, (ast.UAdd, ast.USub)):
+            raise ValueError(f"Unsupported unary operator at line {expr.lineno}")
+        _validate_safe_ast_expr(expr.operand)
+        return
+    if t is ast.BinOp:
+        assert isinstance(expr, ast.BinOp)
+        if not isinstance(expr.op, (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv)):
+            raise ValueError(f"Unsupported binary operator at line {expr.lineno}")
+        _validate_safe_ast_expr(expr.left)
+        _validate_safe_ast_expr(expr.right)
         return
     raise ValueError(
         f"Unsupported or unsafe expression '{type(expr).__name__}' in protocol check "
@@ -1018,13 +1126,16 @@ def _validate_safe_ast_expr(expr: ast.expr) -> None:
 class _SafeProtocolInterpreter:
     """Restricted AST interpreter for Opentrons Python API v2 protocols (no exec/eval)."""
 
+    __slots__ = ("ctx", "env")
+
     def __init__(self, ctx: MockProtocolContext, param_name: str) -> None:
         self.ctx = ctx
         self.env: dict[str, Any] = {param_name: ctx}
 
-    def run_body(self, stmts: list[ast.stmt]) -> None:
-        for stmt in stmts:
-            _validate_safe_ast_stmt(stmt)
+    def run_body(self, stmts: list[ast.stmt], *, validate: bool = True) -> None:
+        if validate:
+            for stmt in stmts:
+                _validate_safe_ast_stmt(stmt)
         try:
             for stmt in stmts:
                 self._exec_stmt(stmt)
@@ -1032,22 +1143,26 @@ class _SafeProtocolInterpreter:
             return
 
     def _bind_target(self, target: ast.expr, value: Any) -> None:
-        if isinstance(target, ast.Name):
+        t = type(target)
+        if t is ast.Name:
+            assert isinstance(target, ast.Name)
             if target.id.startswith("_"):
                 raise ValueError(f"Disallowed private/dunder identifier '{target.id}'")
             self.env[target.id] = value
-            if isinstance(value, _MockLabware) and value.slot not in self.ctx._slot_aliases:
+            if type(value) is _MockLabware and value.slot not in self.ctx._slot_aliases:
                 self.ctx._slot_aliases[value.slot] = target.id
             return
-        if isinstance(target, (ast.Tuple, ast.List)):
+        if t is ast.Tuple or t is ast.List:
+            assert isinstance(target, (ast.Tuple, ast.List))
             if not isinstance(value, (tuple, list)) or len(value) != len(target.elts):
                 raise ValueError("Cannot unpack non-matching sequence in assignment")
             for elt, item in zip(target.elts, value):
                 self._bind_target(elt, item)
             return
-        if isinstance(target, ast.Attribute):
+        if t is ast.Attribute:
+            assert isinstance(target, ast.Attribute)
             owner = self._eval_expr(target.value)
-            if isinstance(owner, _MockFlowRate) and target.attr in _WRITABLE_FLOW_RATE_ATTRS:
+            if type(owner) is _MockFlowRate and target.attr in _WRITABLE_FLOW_RATE_ATTRS:
                 if (
                     isinstance(value, bool)
                     or not isinstance(value, (int, float))
@@ -1068,28 +1183,19 @@ class _SafeProtocolInterpreter:
         )
 
     def _exec_stmt(self, stmt: ast.stmt) -> None:
-        if isinstance(stmt, ast.Pass):
-            return
-        if isinstance(stmt, ast.Return):
-            if stmt.value is not None and not (
-                isinstance(stmt.value, ast.Constant) and stmt.value.value is None
-            ):
-                raise ValueError(f"run() must not return a value (line {stmt.lineno})")
-            raise _ReturnSignal()
-        if isinstance(stmt, ast.Expr):
+        t = type(stmt)
+        if t is ast.Expr:
+            assert isinstance(stmt, ast.Expr)
             self._eval_expr(stmt.value)
             return
-        if isinstance(stmt, ast.Assign):
+        if t is ast.Assign:
+            assert isinstance(stmt, ast.Assign)
             val = self._eval_expr(stmt.value)
             for target in stmt.targets:
                 self._bind_target(target, val)
             return
-        if isinstance(stmt, ast.AnnAssign):
-            if stmt.value is not None:
-                val = self._eval_expr(stmt.value)
-                self._bind_target(stmt.target, val)
-            return
-        if isinstance(stmt, ast.For):
+        if t is ast.For:
+            assert isinstance(stmt, ast.For)
             if stmt.orelse:
                 raise ValueError(f"'for ... else' is not supported (line {stmt.lineno})")
             iterable = self._eval_expr(stmt.iter)
@@ -1104,33 +1210,165 @@ class _SafeProtocolInterpreter:
                 for inner in stmt.body:
                     self._exec_stmt(inner)
             return
+        if t is ast.Pass:
+            return
+        if t is ast.Return:
+            assert isinstance(stmt, ast.Return)
+            if stmt.value is not None and not (
+                isinstance(stmt.value, ast.Constant) and stmt.value.value is None
+            ):
+                raise ValueError(f"run() must not return a value (line {stmt.lineno})")
+            raise _ReturnSignal()
+        if t is ast.AnnAssign:
+            assert isinstance(stmt, ast.AnnAssign)
+            if stmt.value is not None:
+                val = self._eval_expr(stmt.value)
+                self._bind_target(stmt.target, val)
+            return
         raise ValueError(
             f"Unsupported or unsafe statement '{type(stmt).__name__}' in mock check "
             f"(line {stmt.lineno})"
         )
 
     def _eval_expr(self, expr: ast.expr) -> Any:
-        if isinstance(expr, ast.Constant):
-            if isinstance(expr.value, (str, int, float, bool)) or expr.value is None:
-                return expr.value
+        t = type(expr)
+        if t is ast.Constant:
+            assert isinstance(expr, ast.Constant)
+            val = expr.value
+            if isinstance(val, (str, int, float, bool)) or val is None:
+                return val
             raise ValueError(f"Unsupported constant type at line {expr.lineno}")
 
-        if isinstance(expr, ast.Name):
-            if expr.id.startswith("_"):
+        if t is ast.Name:
+            assert isinstance(expr, ast.Name)
+            name = expr.id
+            if name.startswith("_"):
                 raise ValueError(
-                    f"Disallowed private/dunder name '{expr.id}' at line {expr.lineno}"
+                    f"Disallowed private/dunder name '{name}' at line {expr.lineno}"
                 )
-            if expr.id not in self.env:
-                raise ValueError(f"Undefined or disallowed name '{expr.id}' at line {expr.lineno}")
-            return self.env[expr.id]
+            if name not in self.env:
+                raise ValueError(f"Undefined or disallowed name '{name}' at line {expr.lineno}")
+            return self.env[name]
 
-        if isinstance(expr, ast.List):
+        if t is ast.Call:
+            assert isinstance(expr, ast.Call)
+            func = expr.func
+            if type(func) is not ast.Attribute:
+                func_desc = (
+                    func.id if isinstance(func, ast.Name) else type(func).__name__
+                )
+                raise ValueError(
+                    f"Disallowed direct function call '{func_desc}' in mock check "
+                    f"(line {expr.lineno})"
+                )
+            assert isinstance(func, ast.Attribute)
+            attr = func.attr
+            if attr.startswith("_"):
+                raise ValueError(
+                    f"Disallowed private/dunder attribute '{attr}' at line {func.lineno}"
+                )
+            owner = self._eval_expr(func.value)
+            owner_cls = type(owner)
+            allowed_methods = _ALLOWED_ATTRS.get(owner_cls)
+            if allowed_methods is None:
+                raise ValueError(
+                    f"Attribute access '{attr}' not allowed on '{owner_cls.__name__}' "
+                    f"(line {func.lineno})"
+                )
+            if attr not in allowed_methods:
+                raise ValueError(
+                    f"Method '{attr}' is not allowed on '{owner_cls.__name__}' "
+                    f"(line {expr.lineno})"
+                )
+            callee = getattr(owner, attr)
+            if not callable(callee):
+                raise ValueError(
+                    f"Call target is not a bound Opentrons protocol method (line {expr.lineno})"
+                )
+            if not expr.keywords:
+                has_star = any(type(a) is ast.Starred for a in expr.args)
+                if not has_star:
+                    return callee(*(self._eval_expr(a) for a in expr.args))
+            pos_args: list[Any] = []
+            for arg in expr.args:
+                if type(arg) is ast.Starred:
+                    assert isinstance(arg, ast.Starred)
+                    starred_val = self._eval_expr(arg.value)
+                    if not isinstance(starred_val, (list, tuple)):
+                        raise ValueError(f"Starred argument must be a sequence (line {expr.lineno})")
+                    pos_args.extend(starred_val)
+                else:
+                    pos_args.append(self._eval_expr(arg))
+            kw_args: dict[str, Any] = {}
+            for kw in expr.keywords:
+                if kw.arg is None or kw.arg.startswith("_"):
+                    raise ValueError(f"Unsupported keyword argument at line {expr.lineno}")
+                kw_args[kw.arg] = self._eval_expr(kw.value)
+            return callee(*pos_args, **kw_args)
+
+        if t is ast.Subscript:
+            assert isinstance(expr, ast.Subscript)
+            container = self._eval_expr(expr.value)
+            if type(container) is _MockLabware:
+                if type(expr.slice) is ast.Slice:
+                    raise ValueError(
+                        f"Slice subscript is only allowed on lists or tuples (line {expr.lineno})"
+                    )
+                key = self._eval_expr(expr.slice)
+                if not isinstance(key, str):
+                    raise ValueError(f"Labware well index must be a string (line {expr.lineno})")
+                return container[key]
+            if not isinstance(container, (dict, list, tuple)):
+                raise ValueError(
+                    f"Subscript not allowed on '{type(container).__name__}' (line {expr.lineno})"
+                )
+            if type(expr.slice) is ast.Slice:
+                assert isinstance(expr.slice, ast.Slice)
+                if not isinstance(container, (list, tuple)):
+                    raise ValueError(
+                        f"Slice subscript is only allowed on lists or tuples (line {expr.lineno})"
+                    )
+                lower = self._eval_expr(expr.slice.lower) if expr.slice.lower else None
+                upper = self._eval_expr(expr.slice.upper) if expr.slice.upper else None
+                step = self._eval_expr(expr.slice.step) if expr.slice.step else None
+                return container[slice(lower, upper, step)]
+            key = self._eval_expr(expr.slice)
+            if isinstance(container, (list, tuple)):
+                if isinstance(key, bool) or not isinstance(key, int):
+                    raise ValueError(f"Sequence index must be an integer (line {expr.lineno})")
+                return container[key]
+            return container[key]
+
+        if t is ast.Attribute:
+            assert isinstance(expr, ast.Attribute)
+            if expr.attr.startswith("_"):
+                raise ValueError(
+                    f"Disallowed private/dunder attribute '{expr.attr}' at line {expr.lineno}"
+                )
+            owner = self._eval_expr(expr.value)
+            allowed = _ALLOWED_ATTRS.get(type(owner))
+            if allowed is None:
+                raise ValueError(
+                    f"Attribute access '{expr.attr}' not allowed on '{type(owner).__name__}' "
+                    f"(line {expr.lineno})"
+                )
+            if expr.attr not in allowed:
+                raise ValueError(
+                    f"Attribute or method '{expr.attr}' is not allowed on '{type(owner).__name__}' "
+                    f"(line {expr.lineno})"
+                )
+            return getattr(owner, expr.attr)
+
+        if t is ast.List:
+            assert isinstance(expr, ast.List)
             return [self._eval_expr(e) for e in expr.elts]
 
-        if isinstance(expr, ast.Tuple):
+        if t is ast.Tuple:
+            assert isinstance(expr, ast.Tuple)
             return tuple(self._eval_expr(e) for e in expr.elts)
 
-        if isinstance(expr, ast.Dict):
+        if t is ast.Dict:
+            assert isinstance(expr, ast.Dict)
             out: dict[Any, Any] = {}
             for k_node, v_node in zip(expr.keys, expr.values):
                 if k_node is None:
@@ -1138,7 +1376,8 @@ class _SafeProtocolInterpreter:
                 out[self._eval_expr(k_node)] = self._eval_expr(v_node)
             return out
 
-        if isinstance(expr, ast.UnaryOp):
+        if t is ast.UnaryOp:
+            assert isinstance(expr, ast.UnaryOp)
             operand = self._eval_expr(expr.operand)
             if isinstance(operand, bool) or not isinstance(operand, (int, float)):
                 raise ValueError(f"Unary operator requires a number (line {expr.lineno})")
@@ -1148,7 +1387,8 @@ class _SafeProtocolInterpreter:
                 return -operand
             raise ValueError(f"Unsupported unary operator at line {expr.lineno}")
 
-        if isinstance(expr, ast.BinOp):
+        if t is ast.BinOp:
+            assert isinstance(expr, ast.BinOp)
             left = self._eval_expr(expr.left)
             right = self._eval_expr(expr.right)
             if (
@@ -1171,88 +1411,6 @@ class _SafeProtocolInterpreter:
             if isinstance(expr.op, ast.FloorDiv):
                 return left // right
             raise ValueError(f"Unsupported binary operator at line {expr.lineno}")
-
-        if isinstance(expr, ast.Subscript):
-            container = self._eval_expr(expr.value)
-            if not isinstance(container, (_MockLabware, dict, list, tuple)):
-                raise ValueError(
-                    f"Subscript not allowed on '{type(container).__name__}' (line {expr.lineno})"
-                )
-            if isinstance(expr.slice, ast.Slice):
-                if not isinstance(container, (list, tuple)):
-                    raise ValueError(
-                        f"Slice subscript is only allowed on lists or tuples (line {expr.lineno})"
-                    )
-                lower = self._eval_expr(expr.slice.lower) if expr.slice.lower else None
-                upper = self._eval_expr(expr.slice.upper) if expr.slice.upper else None
-                step = self._eval_expr(expr.slice.step) if expr.slice.step else None
-                return container[slice(lower, upper, step)]
-            key = self._eval_expr(expr.slice)
-            if isinstance(container, _MockLabware):
-                if not isinstance(key, str):
-                    raise ValueError(f"Labware well index must be a string (line {expr.lineno})")
-                return container[key]
-            if isinstance(container, (list, tuple)):
-                if isinstance(key, bool) or not isinstance(key, int):
-                    raise ValueError(f"Sequence index must be an integer (line {expr.lineno})")
-                return container[key]
-            return container[key]
-
-        if isinstance(expr, ast.Attribute):
-            if expr.attr.startswith("_"):
-                raise ValueError(
-                    f"Disallowed private/dunder attribute '{expr.attr}' at line {expr.lineno}"
-                )
-            owner = self._eval_expr(expr.value)
-            if not isinstance(owner, _SAFE_OBJECT_TYPES):
-                raise ValueError(
-                    f"Attribute access '{expr.attr}' not allowed on '{type(owner).__name__}' "
-                    f"(line {expr.lineno})"
-                )
-            allowed = _ALLOWED_ATTRS.get(type(owner), frozenset())
-            if expr.attr not in allowed:
-                raise ValueError(
-                    f"Attribute or method '{expr.attr}' is not allowed on '{type(owner).__name__}' "
-                    f"(line {expr.lineno})"
-                )
-            return getattr(owner, expr.attr)
-
-        if isinstance(expr, ast.Call):
-            if not isinstance(expr.func, ast.Attribute):
-                func_desc = (
-                    expr.func.id if isinstance(expr.func, ast.Name) else type(expr.func).__name__
-                )
-                raise ValueError(
-                    f"Disallowed direct function call '{func_desc}' in mock check "
-                    f"(line {expr.lineno})"
-                )
-            callee = self._eval_expr(expr.func)
-            self_obj = getattr(callee, "__self__", None)
-            if not callable(callee) or not isinstance(self_obj, _SAFE_OBJECT_TYPES):
-                raise ValueError(
-                    f"Call target is not a bound Opentrons protocol method (line {expr.lineno})"
-                )
-            allowed_methods = _ALLOWED_ATTRS.get(type(self_obj), frozenset())
-            if expr.func.attr not in allowed_methods:
-                raise ValueError(
-                    f"Method '{expr.func.attr}' is not allowed on '{type(self_obj).__name__}' "
-                    f"(line {expr.lineno})"
-                )
-            pos_args: list[Any] = []
-            for arg in expr.args:
-                if isinstance(arg, ast.Starred):
-                    starred_val = self._eval_expr(arg.value)
-                    if not isinstance(starred_val, (list, tuple)):
-                        raise ValueError(f"Starred argument must be a sequence (line {expr.lineno})")
-                    pos_args.extend(starred_val)
-                else:
-                    pos_args.append(self._eval_expr(arg))
-            kw_args: dict[str, Any] = {}
-            for kw in expr.keywords:
-                if kw.arg is None or kw.arg.startswith("_"):
-                    raise ValueError(f"Unsupported keyword argument at line {expr.lineno}")
-                kw_args[kw.arg] = self._eval_expr(kw.value)
-            return callee(*pos_args, **kw_args)
 
         raise ValueError(
             f"Unsupported or unsafe expression '{type(expr).__name__}' in mock check "
@@ -1421,13 +1579,528 @@ def _extract_mock_telemetry(
     well_volumes: dict[str, float] = {}
     for slot in loaded_slots:
         lw = ctx._slots[slot]
-        if lw.spec.is_tiprack:
+        if lw.spec.is_tiprack or not lw._wells:
             continue
         alias = ctx._slot_aliases.get(slot, f"slot_{slot}")
-        for well in lw.wells():
+        for well in sorted(lw._wells.values(), key=lambda w: w.well_idx):
             if well._touched or well.volume > 0.0:
                 well_volumes[f"{alias}:{well.well_name}"] = round(well.volume, 4)
     return loaded_slots, round(max_op, 4), well_volumes, tips_by_mount
+
+
+_CANON_HEADER_RE = re.compile(
+    r"^metadata = \{\n((?:    \"[A-Za-z_]+\": .+,?\n)+)\}"
+    r"(?:\n\nrequirements = \{\n((?:    \"[A-Za-z_]+\": .+,?\n)+)\})?$"
+)
+_CANON_WELL_ITEM_RE = re.compile(r'^([A-Za-z][A-Za-z0-9_]*)\["([A-Z]+\d+)"\](\.top\(\))?$')
+_CANON_LOAD_TRASH_RE = re.compile(
+    r"^([A-Za-z][A-Za-z0-9_]*) = protocol\.load_trash_bin\(('[A-Za-z0-9]+'|\"[A-Za-z0-9]+\")\)$"
+)
+_CANON_LOAD_LW_RE = re.compile(
+    r"^([A-Za-z][A-Za-z0-9_]*) = protocol\.load_labware\("
+    r"('[a-z0-9_]+'|\"[a-z0-9_]+\"), (\d+|'[A-Za-z0-9]+'|\"[A-Za-z0-9]+\")\)$"
+)
+_CANON_LOAD_INST_RE = re.compile(
+    r"^([A-Za-z][A-Za-z0-9_]*) = protocol\.load_instrument\("
+    r"('[a-z0-9_]+'|\"[a-z0-9_]+\"), ('left'|'right'|\"left\"|\"right\"), "
+    r"tip_racks=\[([A-Za-z0-9_, ]*)\]\)$"
+)
+_CANON_DEF_LIQ_RE = re.compile(
+    r"^        ('.+'|\".+\"): protocol\.define_liquid\((.+), description=(.+), display_color=None\),$"
+)
+_CANON_LOAD_LIQ_RE = re.compile(
+    r'^([A-Za-z][A-Za-z0-9_]*)\["([A-Z]+\d+)"\]\.load_liquid\('
+    r"liquid=liquids\[('.+'|\".+\")\], volume=([0-9]+(?:\.[0-9]+)?)\)$"
+)
+_CANON_FLOW_RATE_RE = re.compile(
+    r"^([A-Za-z][A-Za-z0-9_]*)\.flow_rate\.(aspirate|dispense|blow_out) = ([0-9]+(?:\.[0-9]+)?)$"
+)
+_CANON_PICK_DROP_RE = re.compile(
+    r"^([A-Za-z][A-Za-z0-9_]*)\.(pick_up_tip|drop_tip)\(\)$"
+)
+_CANON_ASP_RE = re.compile(
+    r'^([A-Za-z][A-Za-z0-9_]*)\.aspirate\(([0-9]+(?:\.[0-9]+)?), '
+    r'([A-Za-z][A-Za-z0-9_]*)\["([A-Z]+\d+)"\]\)$'
+)
+_CANON_AIR_GAP_RE = re.compile(
+    r"^([A-Za-z][A-Za-z0-9_]*)\.air_gap\(([0-9]+(?:\.[0-9]+)?)\)$"
+)
+_CANON_DISP_RE = re.compile(
+    r"^([A-Za-z][A-Za-z0-9_]*)\.dispense\(([0-9]+(?:\.[0-9]+)?), (.+)\)$"
+)
+_CANON_BLOW_OUT_RE = re.compile(
+    r"^([A-Za-z][A-Za-z0-9_]*)\.blow_out\((.*)\)$"
+)
+_CANON_TOUCH_TIP_RE = re.compile(
+    r'^([A-Za-z][A-Za-z0-9_]*)\.touch_tip\(([A-Za-z][A-Za-z0-9_]*)\["([A-Z]+\d+)"\]\)$'
+)
+_CANON_MIX_RE = re.compile(
+    r'^([A-Za-z][A-Za-z0-9_]*)\.mix\((\d+), ([0-9]+(?:\.[0-9]+)?), '
+    r'([A-Za-z][A-Za-z0-9_]*)\["([A-Z]+\d+)"\](\.top\(\))?\)$'
+)
+_CANON_TRANSFER_RE = re.compile(
+    r"^([A-Za-z][A-Za-z0-9_]*)\.transfer\(([0-9]+(?:\.[0-9]+)?), (.+), "
+    r"new_tip=('once'|'always'|'never')(?:, mix_after=\((\d+), ([0-9]+(?:\.[0-9]+)?)\))?\)$"
+)
+_CANON_DISTRIBUTE_RE = re.compile(
+    r'^([A-Za-z][A-Za-z0-9_]*)\.distribute\(([0-9]+(?:\.[0-9]+)?), '
+    r'([A-Za-z][A-Za-z0-9_]*)\["([A-Z]+\d+)"\], (.+), '
+    r"new_tip=('once'|'never')(?:, disposal_volume=([0-9]+(?:\.[0-9]+)?))?\)$"
+)
+_CANON_DELAY_RE = re.compile(
+    r"^protocol\.delay\((?:minutes=([0-9]+(?:\.[0-9]+)?))?(?:, )?(?:seconds=([0-9]+(?:\.[0-9]+)?))?\)$"
+)
+
+
+def _unquote_simple_str(token: str) -> str | None:
+    if len(token) >= 2 and token[0] == token[-1] and token[0] in ("'", '"'):
+        inner = token[1:-1]
+        if "\\" not in inner and token[0] not in inner:
+            return inner
+    try:
+        val = ast.literal_eval(token)
+    except (ValueError, SyntaxError):
+        return None
+    return val if isinstance(val, str) else None
+
+
+def _parse_canon_well_target(
+    expr_str: str, env: dict[str, Any]
+) -> _MockWell | _MockLocation | None:
+    m = _CANON_WELL_ITEM_RE.match(expr_str)
+    if m is None:
+        return None
+    lw_obj = env.get(m.group(1))
+    if type(lw_obj) is not _MockLabware:
+        return None
+    well = lw_obj[m.group(2)]
+    if m.group(3) is not None:
+        return well.top()
+    return well
+
+
+def _parse_canon_wells_arg(
+    expr_str: str, env: dict[str, Any]
+) -> _MockWell | _MockLocation | list[_MockWell | _MockLocation] | None:
+    stripped = expr_str.strip()
+    if stripped.startswith("[") and stripped.endswith("]"):
+        inner = stripped[1:-1].strip()
+        if not inner:
+            return None
+        out: list[_MockWell | _MockLocation] = []
+        for part in inner.split(", "):
+            w = _parse_canon_well_target(part, env)
+            if w is None:
+                return None
+            out.append(w)
+        return out
+    return _parse_canon_well_target(stripped, env)
+
+
+def _split_transfer_src_dst(
+    pair_str: str,
+) -> tuple[str, str] | None:
+    s = pair_str.strip()
+    if s.startswith("["):
+        close = s.find("], ")
+        if close < 0:
+            return None
+        return s[: close + 1], s[close + 3 :]
+    comma = s.find(", ")
+    if comma < 0:
+        return None
+    return s[:comma], s[comma + 2 :]
+
+
+def _try_run_canonical_protocol(source: str) -> CheckResult | None:
+    """Zero-AST fastpath for canonical `stepbot`-compiled Opentrons v2 protocols.
+
+    Returns `None` on any non-canonical construct so `_check_source_with_mock`
+    falls back seamlessly to `_parse_safe_protocol_ast` + `_SafeProtocolInterpreter`.
+    """
+    marker = "\n\n\ndef run(protocol):\n"
+    def_idx = source.find(marker)
+    if def_idx < 0:
+        return None
+    header = source[:def_idx]
+    hm = _CANON_HEADER_RE.match(header)
+    if hm is None:
+        return None
+    try:
+        meta_dict = ast.literal_eval("{\n" + hm.group(1) + "}")
+        req_dict = (
+            ast.literal_eval("{\n" + hm.group(2) + "}")
+            if hm.group(2) is not None
+            else None
+        )
+    except (ValueError, SyntaxError):
+        return None
+    if not isinstance(meta_dict, dict) or (req_dict is not None and not isinstance(req_dict, dict)):
+        return None
+
+    has_meta_api = "apiLevel" in meta_dict
+    has_req_api = req_dict is not None and "apiLevel" in req_dict
+    if has_meta_api == has_req_api:
+        return None
+
+    raw_lines = source[def_idx + len(marker) :].splitlines()
+    ops: list[tuple[Any, ...]] = []
+    idx = 0
+    n_lines = len(raw_lines)
+    while idx < n_lines:
+        line = raw_lines[idx]
+        idx += 1
+        if not line:
+            continue
+        if line == "    liquids = {":
+            liq_defs: list[tuple[str, str, str]] = []
+            closed = False
+            while idx < n_lines:
+                sub = raw_lines[idx]
+                idx += 1
+                if sub == "    }":
+                    closed = True
+                    break
+                dm = _CANON_DEF_LIQ_RE.match(sub)
+                if dm is None:
+                    return None
+                k_name = _unquote_simple_str(dm.group(1))
+                d_name = _unquote_simple_str(dm.group(2))
+                desc = _unquote_simple_str(dm.group(3))
+                if k_name is None or d_name is None or desc is None:
+                    return None
+                liq_defs.append((k_name, d_name, desc))
+            if not closed:
+                return None
+            ops.append(("def_liquids", liq_defs))
+            continue
+
+        if not line.startswith("    ") or len(line) > 4 and line[4] in (" ", "#", "\t"):
+            return None
+        stmt = line[4:]
+
+        m = _CANON_PICK_DROP_RE.match(stmt)
+        if m is not None:
+            ops.append((m.group(2), m.group(1)))
+            continue
+
+        m = _CANON_ASP_RE.match(stmt)
+        if m is not None:
+            ops.append(("aspirate", m.group(1), float(m.group(2)), m.group(3), m.group(4)))
+            continue
+
+        m = _CANON_DISP_RE.match(stmt)
+        if m is not None:
+            ops.append(("dispense", m.group(1), float(m.group(2)), m.group(3)))
+            continue
+
+        m = _CANON_TRANSFER_RE.match(stmt)
+        if m is not None:
+            split_pair = _split_transfer_src_dst(m.group(3))
+            if split_pair is None:
+                return None
+            src_s, dst_s = split_pair
+            nt = m.group(4)[1:-1]
+            ma = (int(m.group(5)), float(m.group(6))) if m.group(5) is not None else None
+            ops.append(("transfer", m.group(1), float(m.group(2)), src_s, dst_s, nt, ma))
+            continue
+
+        m = _CANON_DISTRIBUTE_RE.match(stmt)
+        if m is not None:
+            nt = m.group(6)[1:-1]
+            dv = float(m.group(7)) if m.group(7) is not None else None
+            ops.append(
+                (
+                    "distribute",
+                    m.group(1),
+                    float(m.group(2)),
+                    m.group(3),
+                    m.group(4),
+                    m.group(5),
+                    nt,
+                    dv,
+                )
+            )
+            continue
+
+        m = _CANON_MIX_RE.match(stmt)
+        if m is not None:
+            ops.append(
+                (
+                    "mix",
+                    m.group(1),
+                    int(m.group(2)),
+                    float(m.group(3)),
+                    m.group(4),
+                    m.group(5),
+                    m.group(6) is not None,
+                )
+            )
+            continue
+
+        m = _CANON_AIR_GAP_RE.match(stmt)
+        if m is not None:
+            ops.append(("air_gap", m.group(1), float(m.group(2))))
+            continue
+
+        m = _CANON_BLOW_OUT_RE.match(stmt)
+        if m is not None:
+            ops.append(("blow_out", m.group(1), m.group(2).strip()))
+            continue
+
+        m = _CANON_TOUCH_TIP_RE.match(stmt)
+        if m is not None:
+            ops.append(("touch_tip", m.group(1), m.group(2), m.group(3)))
+            continue
+
+        m = _CANON_FLOW_RATE_RE.match(stmt)
+        if m is not None:
+            ops.append(("flow_rate", m.group(1), m.group(2), float(m.group(3))))
+            continue
+
+        m = _CANON_LOAD_LIQ_RE.match(stmt)
+        if m is not None:
+            liq_k = _unquote_simple_str(m.group(3))
+            if liq_k is None:
+                return None
+            ops.append(("load_liquid", m.group(1), m.group(2), liq_k, float(m.group(4))))
+            continue
+
+        m = _CANON_LOAD_LW_RE.match(stmt)
+        if m is not None:
+            lw_name = _unquote_simple_str(m.group(2))
+            if lw_name is None:
+                return None
+            raw_slot = m.group(3)
+            slot_val: DeckSlot
+            if raw_slot.isdigit():
+                slot_val = int(raw_slot)
+            else:
+                s_unq = _unquote_simple_str(raw_slot)
+                if s_unq is None:
+                    return None
+                slot_val = s_unq
+            ops.append(("load_labware", m.group(1), lw_name, slot_val))
+            continue
+
+        m = _CANON_LOAD_INST_RE.match(stmt)
+        if m is not None:
+            model_s = _unquote_simple_str(m.group(2))
+            mount_s = _unquote_simple_str(m.group(3))
+            if model_s is None or mount_s is None:
+                return None
+            rack_names = [r.strip() for r in m.group(4).split(",") if r.strip()]
+            if any(not r.isidentifier() or r.startswith("_") for r in rack_names):
+                return None
+            ops.append(("load_instrument", m.group(1), model_s, mount_s, rack_names))
+            continue
+
+        m = _CANON_LOAD_TRASH_RE.match(stmt)
+        if m is not None:
+            t_slot = _unquote_simple_str(m.group(2))
+            if t_slot is None:
+                return None
+            ops.append(("load_trash_bin", m.group(1), t_slot))
+            continue
+
+        m = _CANON_DELAY_RE.match(stmt)
+        if m is not None and (m.group(1) is not None or m.group(2) is not None):
+            mins = float(m.group(1)) if m.group(1) is not None else 0.0
+            secs = float(m.group(2)) if m.group(2) is not None else 0.0
+            ops.append(("delay", mins, secs))
+            continue
+
+        if stmt.startswith("protocol.comment(") and stmt.endswith(")"):
+            msg_s = _unquote_simple_str(stmt[len("protocol.comment(") : -1])
+            if msg_s is None:
+                return None
+            ops.append(("comment", msg_s))
+            continue
+
+        if stmt == "protocol.pause()":
+            ops.append(("pause", ""))
+            continue
+
+        if stmt.startswith("protocol.pause(") and stmt.endswith(")"):
+            p_s = _unquote_simple_str(stmt[len("protocol.pause(") : -1])
+            if p_s is None:
+                return None
+            ops.append(("pause", p_s))
+            continue
+
+        return None
+
+    # All lines matched canonical Opentrons v2 statements; execute against MockProtocolContext.
+    try:
+        robot_type = _resolve_ast_robot_type(req_dict)
+        raw_level = req_dict["apiLevel"] if has_req_api and req_dict is not None else meta_dict["apiLevel"]
+        parsed_level, fmt_err = _validate_api_level_format(raw_level)
+        if fmt_err is not None or parsed_level is None:
+            raise ValueError(fmt_err or "Invalid metadata['apiLevel']")
+        if robot_type == "Flex" and parsed_level < _MIN_FLEX_API_LEVEL:
+            raise ValueError(
+                f"Opentrons Flex requires apiLevel {_MIN_FLEX_API_LEVEL[0]}.{_MIN_FLEX_API_LEVEL[1]} "
+                f"or newer, got '{raw_level}'"
+            )
+
+        ctx = MockProtocolContext(api_level=parsed_level, robot_type=robot_type)
+        env: dict[str, Any] = {"protocol": ctx}
+        for op in ops:
+            kind = op[0]
+            if kind == "pick_up_tip":
+                inst = env.get(op[1])
+                if type(inst) is not _MockInstrumentContext:
+                    return None
+                inst.pick_up_tip()
+            elif kind == "drop_tip":
+                inst = env.get(op[1])
+                if type(inst) is not _MockInstrumentContext:
+                    return None
+                inst.drop_tip()
+            elif kind == "aspirate":
+                inst = env.get(op[1])
+                lw = env.get(op[3])
+                if type(inst) is not _MockInstrumentContext or type(lw) is not _MockLabware:
+                    return None
+                inst.aspirate(op[2], lw[op[4]])
+            elif kind == "dispense":
+                inst = env.get(op[1])
+                if type(inst) is not _MockInstrumentContext:
+                    return None
+                target_s: str = op[3]
+                if target_s == "protocol.fixed_trash":
+                    disp_target: Any = ctx.fixed_trash
+                elif target_s in env and type(env[target_s]) is _MockTrash:
+                    disp_target = env[target_s]
+                else:
+                    disp_target = _parse_canon_well_target(target_s, env)
+                    if disp_target is None:
+                        return None
+                inst.dispense(op[2], disp_target)
+            elif kind == "transfer":
+                inst = env.get(op[1])
+                if type(inst) is not _MockInstrumentContext:
+                    return None
+                src_arg = _parse_canon_wells_arg(op[3], env)
+                dst_arg = _parse_canon_wells_arg(op[4], env)
+                if src_arg is None or dst_arg is None:
+                    return None
+                inst.transfer(op[2], src_arg, dst_arg, new_tip=op[5], mix_after=op[6])
+            elif kind == "distribute":
+                inst = env.get(op[1])
+                lw = env.get(op[3])
+                if type(inst) is not _MockInstrumentContext or type(lw) is not _MockLabware:
+                    return None
+                dst_arg = _parse_canon_wells_arg(op[5], env)
+                if dst_arg is None:
+                    return None
+                inst.distribute(
+                    op[2], lw[op[4]], dst_arg, new_tip=op[6], disposal_volume=op[7]
+                )
+            elif kind == "mix":
+                inst = env.get(op[1])
+                lw = env.get(op[4])
+                if type(inst) is not _MockInstrumentContext or type(lw) is not _MockLabware:
+                    return None
+                w_obj: _MockWell | _MockLocation = lw[op[5]].top() if op[6] else lw[op[5]]
+                inst.mix(op[2], op[3], w_obj)
+            elif kind == "air_gap":
+                inst = env.get(op[1])
+                if type(inst) is not _MockInstrumentContext:
+                    return None
+                inst.air_gap(op[2])
+            elif kind == "blow_out":
+                inst = env.get(op[1])
+                if type(inst) is not _MockInstrumentContext:
+                    return None
+                bo_s: str = op[2]
+                if not bo_s:
+                    inst.blow_out()
+                elif bo_s == "protocol.fixed_trash":
+                    inst.blow_out(ctx.fixed_trash)
+                elif bo_s in env and type(env[bo_s]) is _MockTrash:
+                    inst.blow_out(env[bo_s])
+                else:
+                    bo_t = _parse_canon_well_target(bo_s, env)
+                    if bo_t is None:
+                        return None
+                    inst.blow_out(bo_t)
+            elif kind == "touch_tip":
+                inst = env.get(op[1])
+                lw = env.get(op[2])
+                if type(inst) is not _MockInstrumentContext or type(lw) is not _MockLabware:
+                    return None
+                inst.touch_tip(lw[op[3]])
+            elif kind == "flow_rate":
+                inst = env.get(op[1])
+                if type(inst) is not _MockInstrumentContext:
+                    return None
+                rate_val = op[3]
+                if rate_val <= 0.0 or not math.isfinite(rate_val):
+                    raise ValueError(
+                        f"flow_rate.{op[2]} must be a positive finite number, got {rate_val!r}"
+                    )
+                setattr(inst.flow_rate, op[2], rate_val)
+            elif kind == "def_liquids":
+                liq_map: dict[str, _MockLiquid] = {}
+                for k_name, d_name, desc in op[1]:
+                    liq_map[k_name] = ctx.define_liquid(d_name, description=desc, display_color=None)
+                env["liquids"] = liq_map
+            elif kind == "load_liquid":
+                lw = env.get(op[1])
+                liqs = env.get("liquids")
+                if type(lw) is not _MockLabware or not isinstance(liqs, dict) or op[3] not in liqs:
+                    return None
+                lw[op[2]].load_liquid(liquid=liqs[op[3]], volume=op[4])
+            elif kind == "load_labware":
+                lw_loaded = ctx.load_labware(op[2], op[3])
+                env[op[1]] = lw_loaded
+                if lw_loaded.slot not in ctx._slot_aliases:
+                    ctx._slot_aliases[lw_loaded.slot] = op[1]
+            elif kind == "load_instrument":
+                racks: list[_MockLabware] = []
+                for r_name in op[4]:
+                    r_obj = env.get(r_name)
+                    if type(r_obj) is not _MockLabware:
+                        return None
+                    racks.append(r_obj)
+                env[op[1]] = ctx.load_instrument(op[2], op[3], tip_racks=racks)
+            elif kind == "load_trash_bin":
+                env[op[1]] = ctx.load_trash_bin(op[2])
+            elif kind == "delay":
+                ctx.delay(minutes=op[1], seconds=op[2])
+            elif kind == "comment":
+                ctx.comment(op[1])
+            elif kind == "pause":
+                if op[1]:
+                    ctx.pause(op[1])
+                else:
+                    ctx.pause()
+
+        lines = tuple(ctx.log)
+        loaded_slots, max_op, well_volumes, tips_by_mount = _extract_mock_telemetry(ctx)
+        return CheckResult(
+            backend="mock",
+            ok=True,
+            command_count=len(lines),
+            line_count=len(lines),
+            lines=lines,
+            api_level=f"{parsed_level[0]}.{parsed_level[1]}",
+            robot_type=robot_type,
+            loaded_slots=loaded_slots,
+            max_op_volume_ul=max_op,
+            well_volumes_ul=well_volumes,
+            tips_used_per_mount=tips_by_mount,
+        )
+    except Exception as exc:
+        return CheckResult(
+            backend="mock",
+            ok=False,
+            command_count=0,
+            line_count=0,
+            lines=(),
+            errors=(str(exc),),
+        )
 
 
 def _check_with_opentrons(path: Path) -> CheckResult | None:
@@ -1488,6 +2161,9 @@ def _check_with_opentrons(path: Path) -> CheckResult | None:
 
 
 def _check_source_with_mock(source: str, filename: str = "<protocol>") -> CheckResult:
+    fast_res = _try_run_canonical_protocol(source)
+    if fast_res is not None:
+        return fast_res
     try:
         eff_meta, run_def = _parse_safe_protocol_ast(source, filename)
         raw_level = eff_meta.get("apiLevel")
@@ -1503,7 +2179,7 @@ def _check_source_with_mock(source: str, filename: str = "<protocol>") -> CheckR
         ctx = MockProtocolContext(api_level=parsed_level, robot_type=robot_type)
         param_name = run_def.args.args[0].arg
         interpreter = _SafeProtocolInterpreter(ctx, param_name)
-        interpreter.run_body(run_def.body)
+        interpreter.run_body(run_def.body, validate=False)
         lines = tuple(ctx.log)
         loaded_slots, max_op, well_volumes, tips_by_mount = _extract_mock_telemetry(ctx)
         return CheckResult(
@@ -1555,6 +2231,26 @@ def check_protocol_source(source: str, *, use_mock: bool = False) -> CheckResult
             if real_result is not None:
                 return real_result
     return _check_source_with_mock(source)
+
+
+def check_protocols_batch(
+    protocols: Sequence[Mapping[str, Any]],
+    *,
+    backend: str = "numpy",
+    device: str = "cpu",
+    volume_mode: str = "int64_nl",
+    check_contamination: bool = True,
+) -> Any:
+    """Vectorized fastpath checking `B` declarative protocol mappings via `BatchDeckVerifier`."""
+    from stepbot.batch_verifier import BatchDeckVerifier
+
+    verifier = BatchDeckVerifier(
+        backend=backend,
+        device=device,
+        volume_mode=volume_mode,
+        check_contamination=check_contamination,
+    )
+    return verifier.verify_batch(protocols)
 
 
 def check_protocol(path: Path | str, *, use_mock: bool = False) -> CheckResult:

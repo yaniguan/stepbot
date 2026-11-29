@@ -36,7 +36,9 @@ stepbot/
 ├── .github/workflows/ci.yml      # Cross-OS mock tests, mypy --strict, and Opentrons sim CI
 ├── autolab_wire.py               # 15-repo autolab-wire/v1 L1 compile & Lean-MCP execution node
 ├── benchmarks/
-│   └── public_protocols_eval.py  # 36-assay multi-step Opentrons 8.8.2 benchmark suite
+│   ├── bench_r06_squeeze.py      # 10k-protocol BatchDeckVerifier + OT-2 preflight benchmark
+│   ├── public_protocols_eval.py  # 36-assay multi-step Opentrons 8.8.2 benchmark suite
+│   └── r06_squeeze_report.json   # Verified R06 throughput, 10k parity, & preflight report
 ├── docs/
 │   └── ARCHITECTURE_AND_HISTORY.md
 ├── examples/
@@ -48,16 +50,17 @@ stepbot/
 │   └── StepbotLean.lean          # Zero-sorry Lean 4.36.0 stroke, tip, and volume proofs
 ├── pyproject.toml                # Package metadata, CLI entrypoint, pytest/mypy config
 ├── src/stepbot/
+│   ├── batch_verifier.py         # Vectorized NumPy + PyTorch (CPU/CUDA) BatchDeckVerifier
 │   ├── catalog.py                # 30 labware specs, 16 1-/8-channel pipettes, rheology classes
-│   ├── checker.py                # opentrons.simulate wrapper + safe AST MockProtocolContext
+│   ├── checker.py                # opentrons.simulate wrapper + safe AST/canonical mock + batch check
 │   ├── cli.py                    # `compile`, `check`, `mcp-compile`, and `mcp-dispatch` CLI
 │   ├── codegen.py                # Slot/mount-sorted Python API v2, rheology, & JSON manifest
 │   ├── compiler.py               # Schema validator, stroke planner, 8-ch tip/volume/lineage
 │   ├── interop.py                # `from_twinstep` and `check_twinstep_protocol` bridge
 │   ├── mcp_runtime.py            # Zero-trust `lean-mcp/v1` envelope compiler & stateful executor
-│   ├── models.py                 # Frozen IR dataclasses, stroke planners, and ValidationError
-│   ├── robot_http.py             # Hardware-optional Opentrons HTTP Run API v2 (:31950) adapter
-│   └── wells.py                  # Well coordinate parser, row/col 2D range & serial expanders
+│   ├── models.py                 # Frozen IR dataclasses, pre-indexed wells, and ValidationError
+│   ├── robot_http.py             # OT-2 HTTP v2 (:31950) pre-flight gate, E-STOP, & DryRunAuditTransport
+│   └── wells.py                  # O(1) well coordinate resolver, row/col 2D range & serial expanders
 └── tests/                        # Differential sim, CLI, compiler, validation, and audit tests
 ```
 
@@ -95,6 +98,14 @@ stepbot check examples/out/dilution_series.py -v
 stepbot mcp-compile examples/dilution_series.yaml -o out.py --envelope envelope.json --epoch 1 --secret-key "$LEAN_MCP_SECRET_KEY"
 stepbot mcp-dispatch out.py --envelope envelope.json --state deck_state.json --secret-key "$LEAN_MCP_SECRET_KEY" --mock --json
 ```
+
+## Vectorized Batch Safety Verifier (`BatchDeckVerifier`) & Physical OT-2 Pre-Flight Gate
+
+For high-throughput candidate protocol sweeps, RL rollouts (`twinstep` / `labbench-posttrain`), and 10,000-protocol fuzz audits, `stepbot.batch_verifier` provides `BatchDeckVerifier` (`backend="numpy" | "torch"`, `device="cpu" | "cuda"`, `volume_mode="int64_nl" | "float64_ul"`):
+
+- **Tensor State-Transition Verification**: Simultaneously tracks `[B, N_slots, N_wells]` liquid volumes in exact integer nanoliters (`int64_nl`) or IEEE-754 microliters (`float64_ul`), tip-rack occupancy tensors, single- and 8-channel pipette `min`/`max` stroke bounds, `multi_aspirate` air-gap and `distribute` disposal-volume headroom, wet-tip bottom-dispense cross-contamination bitmasks, and `NaN`/`Infinity` rejection across `B` protocols with length-sorted mini-batch bucketing (`BatchBucketedProgram`).
+- **Exact Parity & Throughput (`benchmarks/r06_squeeze_report.json`)**: Achieves **`10,000 / 10,000` (`100.0%`)** exact verdict parity against scalar `compile_protocol` + `check_protocol_source`, accelerating single-protocol scalar validation by **`6.31x`** (`480.5 -> 3,030.0 protocols/s`) and tensor-kernel verification up to **`47.3x`–`91.7x`** (`27,859`–`54,047 protocols/s` on CPU; CUDA GPU supported via `device="cuda"`).
+- **Physical OT-2 Hardware Pre-Flight & `DryRunAuditTransport` (`stepbot.robot_http`)**: Before dispatching to a physical Opentrons OT-2 (`Opentrons-Version: 3` on `:31950`), `OpentronsHttpRunAdapter.verify_hardware_preflight` enforces `/health` readiness, deck calibration `status == "OK"` + affine matrix finiteness, attached pipette mount/model/channel match against compiled `ProtocolSpec`, tip-length calibration sanity (`[15.0, 120.0] mm`, `markedBad != True`), and labware offset crash prevention rejecting any `z < -5.0 mm` (`validate_labware_offsets`). `DryRunAuditTransport` runs a deterministic loopback HTTP v2 server with a SHA-256 hash-chained `HttpAuditFrame` log exercising `POST /protocols`, `POST /runs`, and `POST /runs/{id}/actions` (`play`, `pause`, and `stop` E-STOP) end-to-end before touching physical motors.
 
 ## 15-Repository Auto-Lab Wire Contract (`autolab-wire/v1`)
 

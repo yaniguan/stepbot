@@ -13,12 +13,16 @@ authors = [
     { name = "Yani Guan" },
 ]
 dependencies = [
+    "numpy>=1.26",
     "pyyaml>=6.0",
 ]
 
 [project.optional-dependencies]
 sim = [
     "opentrons>=7.0,<9.0",
+]
+gpu = [
+    "torch>=2.1",
 ]
 dev = [
     "mypy>=1.8",
@@ -46,6 +50,8 @@ module = [
     "opentrons.*",
     "opentrons_shared_data",
     "opentrons_shared_data.*",
+    "torch",
+    "torch.*",
     "yaml",
 ]
 ignore_missing_imports = true

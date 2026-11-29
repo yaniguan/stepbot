@@ -1,0 +1,117 @@
+{
+  "round": "R06",
+  "repository": "stepbot",
+  "branch": "perf/r06-vectorized-planner-and-hw-preflight",
+  "environment": {
+    "python_version": "3.13.13",
+    "platform": "Windows-11-10.0.26200-SP0",
+    "cuda_available": false,
+    "cuda_device_name": null
+  },
+  "corpus": {
+    "n_protocols": 10000,
+    "seed": 202606,
+    "accepted_protocols": 6284,
+    "rejected_protocols": 3716,
+    "error_category_counts": {
+      "ok": 6284,
+      "non_finite_number": 499,
+      "pipette_volume_bounds": 1052,
+      "headroom_exceeded": 249,
+      "tip_rack_exhausted": 498,
+      "source_underflow": 504,
+      "well_overfill": 20,
+      "mix_underflow": 498,
+      "cross_contamination": 396
+    }
+  },
+  "origin_main_baseline": {
+    "commit": "ffd1347",
+    "parse_and_validate_proto_per_s": 2688.7,
+    "compile_protocol_proto_per_s": 2687.7,
+    "checker_mock_ast_proto_per_s": 589.3,
+    "end_to_end_compile_plus_check_proto_per_s": 480.5
+  },
+  "optimized_scalar": {
+    "parse_and_validate_proto_per_s": 7821.3,
+    "parse_and_validate_speedup": 2.91,
+    "compile_protocol_proto_per_s": 6443.7,
+    "compile_protocol_speedup": 2.4,
+    "checker_mock_proto_per_s": 3594.0,
+    "checker_mock_speedup": 6.1,
+    "end_to_end_compile_plus_check_proto_per_s": 3030.0,
+    "end_to_end_speedup": 6.31
+  },
+  "batch_deck_verifier": {
+    "numpy_cpu_int64_nl": {
+      "backend": "numpy",
+      "device": "cpu",
+      "volume_mode": "int64_nl",
+      "parity_matched": 10000,
+      "parity_total": 10000,
+      "parity_pct": 100.0,
+      "end_to_end_elapsed_s": 1.6653,
+      "end_to_end_proto_per_s": 6004.9,
+      "end_to_end_speedup_vs_origin_main_e2e": 12.5,
+      "tensor_kernel_elapsed_s": 0.3589,
+      "tensor_kernel_proto_per_s": 27859.5,
+      "tensor_kernel_speedup_vs_origin_main_checker": 47.28
+    },
+    "numpy_cpu_float64_ul": {
+      "backend": "numpy",
+      "device": "cpu",
+      "volume_mode": "float64_ul",
+      "parity_matched": 10000,
+      "parity_total": 10000,
+      "parity_pct": 100.0,
+      "end_to_end_elapsed_s": 1.505,
+      "end_to_end_proto_per_s": 6644.7,
+      "end_to_end_speedup_vs_origin_main_e2e": 13.83,
+      "tensor_kernel_elapsed_s": 0.185,
+      "tensor_kernel_proto_per_s": 54046.9,
+      "tensor_kernel_speedup_vs_origin_main_checker": 91.71
+    },
+    "torch_cpu_int64_nl": {
+      "backend": "torch",
+      "device": "cpu",
+      "volume_mode": "int64_nl",
+      "parity_matched": 10000,
+      "parity_total": 10000,
+      "parity_pct": 100.0,
+      "end_to_end_elapsed_s": 2.684,
+      "end_to_end_proto_per_s": 3725.7,
+      "end_to_end_speedup_vs_origin_main_e2e": 7.75,
+      "tensor_kernel_elapsed_s": 1.2578,
+      "tensor_kernel_proto_per_s": 7950.4,
+      "tensor_kernel_speedup_vs_origin_main_checker": 13.49
+    },
+    "torch_cpu_float64_ul": {
+      "backend": "torch",
+      "device": "cpu",
+      "volume_mode": "float64_ul",
+      "parity_matched": 10000,
+      "parity_total": 10000,
+      "parity_pct": 100.0,
+      "end_to_end_elapsed_s": 2.4585,
+      "end_to_end_proto_per_s": 4067.5,
+      "end_to_end_speedup_vs_origin_main_e2e": 8.47,
+      "tensor_kernel_elapsed_s": 1.1587,
+      "tensor_kernel_proto_per_s": 8630.0,
+      "tensor_kernel_speedup_vs_origin_main_checker": 14.64
+    }
+  },
+  "hardware_preflight_audit": {
+    "preflight_ok": true,
+    "z_crash_below_neg5mm_blocked": true,
+    "final_estop_status": "stopped",
+    "actions_recorded": [
+      "play",
+      "pause",
+      "play",
+      "stop"
+    ],
+    "audit_frame_count": 12,
+    "audit_chain_valid": true,
+    "audit_chain_sha256": "39a937a35a65ab9ce46c683d3833bad29ceb16077908d6626c77885e53fdb48c"
+  }
+}

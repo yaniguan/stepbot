@@ -149,13 +149,61 @@ class LabwareSpec:
     is_tiprack: bool = False
     well_volumes: dict[str, float] = field(default_factory=dict)
     touch_tip_disabled: bool = False
+    well_to_idx: dict[str, int] = field(init=False, repr=False, compare=False)
+    coord_to_well: dict[tuple[int, int], str] = field(init=False, repr=False, compare=False)
+    well_capacities: tuple[float, ...] = field(init=False, repr=False, compare=False)
+    max_row: int = field(init=False, repr=False, compare=False)
+    max_col: int = field(init=False, repr=False, compare=False)
+    col_wells: tuple[tuple[str, ...], ...] = field(init=False, repr=False, compare=False)
+    col_well_indices: tuple[tuple[int, ...], ...] = field(init=False, repr=False, compare=False)
+    col_is_contiguous_rows: tuple[bool, ...] = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        w_to_i = {w: idx for idx, w in enumerate(self.wells)}
+        c_to_w = {coord: w for w, coord in self.well_grid.items()}
+        caps = tuple(self.well_volumes.get(w, self.max_volume) for w in self.wells)
+        if self.well_grid:
+            m_row = max(r for r, _ in self.well_grid.values())
+            m_col = max(c for _, c in self.well_grid.values())
+            c_wells_list: list[tuple[str, ...]] = []
+            c_idx_list: list[tuple[int, ...]] = []
+            c_contig_list: list[bool] = []
+            for col in range(m_col + 1):
+                entries = sorted(
+                    (r, w_name) for w_name, (r, c) in self.well_grid.items() if c == col
+                )
+                w_names = tuple(w_name for _, w_name in entries)
+                c_wells_list.append(w_names)
+                c_idx_list.append(tuple(w_to_i[w_name] for w_name in w_names))
+                c_contig_list.append([r for r, _ in entries] == list(range(len(entries))))
+            c_wells = tuple(c_wells_list)
+            c_indices = tuple(c_idx_list)
+            c_contig = tuple(c_contig_list)
+        else:
+            m_row = -1
+            m_col = -1
+            c_wells = ()
+            c_indices = ()
+            c_contig = ()
+
+        object.__setattr__(self, "well_to_idx", w_to_i)
+        object.__setattr__(self, "coord_to_well", c_to_w)
+        object.__setattr__(self, "well_capacities", caps)
+        object.__setattr__(self, "max_row", m_row)
+        object.__setattr__(self, "max_col", m_col)
+        object.__setattr__(self, "col_wells", c_wells)
+        object.__setattr__(self, "col_well_indices", c_indices)
+        object.__setattr__(self, "col_is_contiguous_rows", c_contig)
 
     def max_volume_for(self, well: str) -> float:
         """Return the liquid capacity (uL) of a specific well."""
+        idx = self.well_to_idx.get(well)
+        if idx is not None:
+            return self.well_capacities[idx]
         return self.well_volumes.get(well, self.max_volume)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PipetteSpec:
     """Metadata describing a standard Opentrons pipette."""
 
@@ -176,9 +224,31 @@ class DeckItem:
     load_name: str
     slot: DeckSlot
     spec: LabwareSpec
+    _well_ref_cache: dict[str, WellRef] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+    _col_ref_cache: dict[int, tuple[WellRef, ...]] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+
+    def well_ref(self, well: str) -> WellRef:
+        """Return a cached WellRef for `(self.alias, well)`."""
+        cached = self._well_ref_cache.get(well)
+        if cached is None:
+            cached = WellRef(self.alias, well)
+            self._well_ref_cache[well] = cached
+        return cached
+
+    def col_well_refs(self, col: int) -> tuple[WellRef, ...]:
+        """Return cached column WellRefs for 0-based `col`."""
+        cached = self._col_ref_cache.get(col)
+        if cached is None:
+            cached = tuple(self.well_ref(w) for w in self.spec.col_wells[col])
+            self._col_ref_cache[col] = cached
+        return cached
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PipetteConfig:
     """A configured pipette mount and its assigned tip racks."""
 
@@ -196,7 +266,7 @@ class PipetteConfig:
         return min(self.spec.max_volume, self.max_tip_volume)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class WellRef:
     """Reference to a specific well on a deck labware."""
 

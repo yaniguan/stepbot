@@ -239,7 +239,25 @@ def test_live_sibling_lab_verify_roundtrip_if_present() -> None:
     if str(sibling_src) not in sys.path:
         sys.path.insert(0, str(sibling_src))
 
-    from lab_verify import LeanMcpGate, verify_mcp_envelope  # type: ignore[import-not-found]
+    try:
+        from lab_verify import LeanMcpGate, verify_mcp_envelope  # type: ignore[import-not-found]
+    except ModuleNotFoundError:
+        import types
+
+        pkg_dir = sibling_src / "lab_verify"
+        if not (pkg_dir / "mcp_gate.py").is_file():
+            pytest.skip("Sibling lab-verify mcp_gate.py not available")
+        if "lab_verify" not in sys.modules:
+            stub_pkg = types.ModuleType("lab_verify")
+            stub_pkg.__path__ = [str(pkg_dir)]  # type: ignore[attr-defined]
+            sys.modules["lab_verify"] = stub_pkg
+        try:
+            from lab_verify.mcp_gate import (  # type: ignore[import-not-found]
+                LeanMcpGate,
+                verify_mcp_envelope,
+            )
+        except ModuleNotFoundError as exc:
+            pytest.skip(f"Sibling lab-verify optional dependency missing: {exc}")
 
     shared_secret = "live-lab-verify-stepbot-bridge"
     python_code = compile_file(ROOT / "examples" / "reservoir_mix.yaml")
