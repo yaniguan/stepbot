@@ -242,7 +242,7 @@ def _finite_int(raw: Any, label: str, *, min_value: int | None = None) -> int:
         raise ValidationError(f"{label} must be an integer{bound_note}, got {raw!r}")
     if min_value is not None and raw < min_value:
         raise ValidationError(f"{label} must be an integer >= {min_value}, got {raw!r}")
-    return raw
+    return int(raw)
 
 
 def _parse_bool(raw: Any, label: str, *, default: bool = False) -> bool:
@@ -570,21 +570,20 @@ def _resolve_channel_target(
     if channels == 1:
         return (ref,), 1
     item = deck[ref.labware]
-    row, col = item.spec.well_grid[ref.well]
+    spec = item.spec
+    row, col = spec.well_grid[ref.well]
     if row != 0:
         raise ValidationError(
             f"{label}: {channels}-channel pipette must target row 'A' column heads "
             f"(e.g. '{ref.labware}:A{col + 1}'), got '{ref.key()}'"
         )
-    col_entries = sorted(
-        (r, w_name) for w_name, (r, c) in item.spec.well_grid.items() if c == col
-    )
-    if len(col_entries) == 1:
+    col_wells = spec.col_wells[col]
+    if len(col_wells) == 1:
         return (ref,), channels
-    if len(col_entries) == channels and [r for r, _ in col_entries] == list(range(channels)):
-        return tuple(WellRef(ref.labware, w_name) for _, w_name in col_entries), 1
+    if len(col_wells) == channels and spec.col_is_contiguous_rows[col]:
+        return item.col_well_refs(col), 1
     raise ValidationError(
-        f"{label}: {channels}-channel pipette cannot address {len(col_entries)}-row labware "
+        f"{label}: {channels}-channel pipette cannot address {len(col_wells)}-row labware "
         f"'{ref.labware}' ({item.load_name}); expected {channels}-row plate or 1-row reservoir"
     )
 
@@ -953,7 +952,24 @@ def _well_label(ref: WellRef) -> str:
 
 
 class _WellVolumeTracker:
-    """Track well volumes, peak occupancy, and per-tip reagent species lineage."""
+    """Track well volumes, peak occupancy, and per-tip reagent species lineage using pre-indexed IDs."""
+
+    __slots__ = (
+        "deck",
+        "pipettes",
+        "base_offsets",
+        "_labware_spans",
+        "initial_volumes",
+        "volumes",
+        "peak_volumes",
+        "capacities",
+        "well_species_mask",
+        "tip_species_mask",
+        "species_names",
+        "_touched_flags",
+        "_touched_wids",
+        "_col_wid_cache",
+    )
 
     def __init__(
         self,
@@ -963,127 +979,222 @@ class _WellVolumeTracker:
     ) -> None:
         self.deck = deck
         self.pipettes = pipettes
-        self.initial_volumes: dict[WellRef, float] = {}
-        self.volumes: dict[WellRef, float] = {}
-        self.peak_volumes: dict[WellRef, float] = {}
-        self.well_species: dict[WellRef, set[str]] = {}
-        self.tip_species: dict[str, set[str]] = {mount: set() for mount in pipettes}
+        self.base_offsets: dict[str, int] = {}
+        self._labware_spans: list[tuple[int, int, DeckItem]] = []
+        caps: list[float] = []
+        total_wells = 0
+        for alias, item in deck.items():
+            if not item.spec.is_tiprack:
+                n_w = len(item.spec.wells)
+                self.base_offsets[alias] = total_wells
+                self._labware_spans.append((total_wells, total_wells + n_w, item))
+                caps.extend(item.spec.well_capacities)
+                total_wells += n_w
+
+        self.capacities: list[float] = caps
+        self.initial_volumes: list[float] = [0.0] * total_wells
+        self.volumes: list[float] = [0.0] * total_wells
+        self.peak_volumes: list[float] = [0.0] * total_wells
+        self.well_species_mask: list[int] = [0] * total_wells
+        self.tip_species_mask: dict[str, int] = {mount: 0 for mount in pipettes}
+        self._touched_flags: bytearray = bytearray(total_wells)
+        self._touched_wids: list[int] = []
+        self._col_wid_cache: dict[tuple[str, int], tuple[int, ...]] = {}
+
+        # Bit 0 (1) is reserved for '<unlabeled>' contact species.
+        sp_names: list[str] = ["<unlabeled>"]
+        sp_to_bit: dict[str, int] = {"<unlabeled>": 1}
         for liquid in liquids:
+            bit = sp_to_bit.get(liquid.name)
+            if bit is None:
+                bit = 1 << len(sp_names)
+                sp_to_bit[liquid.name] = bit
+                sp_names.append(liquid.name)
+            vol = liquid.volume
             for ref in liquid.wells:
-                self.initial_volumes[ref] = liquid.volume
-                self.volumes[ref] = liquid.volume
-                self.peak_volumes[ref] = liquid.volume
-                self.well_species[ref] = {liquid.name}
+                wid = self.base_offsets[ref.labware] + deck[ref.labware].spec.well_to_idx[ref.well]
+                self.initial_volumes[wid] = vol
+                self.volumes[wid] = vol
+                self.peak_volumes[wid] = vol
+                self.well_species_mask[wid] = bit
+                if not self._touched_flags[wid]:
+                    self._touched_flags[wid] = 1
+                    self._touched_wids.append(wid)
+        self.species_names: tuple[str, ...] = tuple(sp_names)
+
+    def _decode_mask(self, mask: int) -> list[str]:
+        if mask == 0:
+            return []
+        names = self.species_names
+        out: list[str] = []
+        m = mask
+        idx = 0
+        while m:
+            if m & 1:
+                out.append(names[idx])
+            m >>= 1
+            idx += 1
+        out.sort()
+        return out
+
+    def _wid_to_key(self, wid: int) -> tuple[str, str]:
+        for lo, hi, item in self._labware_spans:
+            if lo <= wid < hi:
+                return item.alias, item.spec.wells[wid - lo]
+        raise AssertionError(f"Invalid internal well ID {wid}")
+
+    def _wid_label(self, wid: int) -> str:
+        alias, well = self._wid_to_key(wid)
+        return f"'{alias}:{well}'"
+
+    def _resolve_wids(
+        self, ref: WellRef, channels: int, label: str
+    ) -> tuple[tuple[int, ...], int]:
+        alias = ref.labware
+        item = self.deck[alias]
+        spec = item.spec
+        base = self.base_offsets[alias]
+        if channels == 1:
+            return (base + spec.well_to_idx[ref.well],), 1
+        row, col = spec.well_grid[ref.well]
+        if row != 0:
+            raise ValidationError(
+                f"{label}: {channels}-channel pipette must target row 'A' column heads "
+                f"(e.g. '{alias}:A{col + 1}'), got '{ref.key()}'"
+            )
+        c_indices = spec.col_well_indices[col]
+        if len(c_indices) == 1:
+            return (base + c_indices[0],), channels
+        if len(c_indices) == channels and spec.col_is_contiguous_rows[col]:
+            key = (alias, col)
+            cached = self._col_wid_cache.get(key)
+            if cached is None:
+                cached = tuple(base + idx for idx in c_indices)
+                self._col_wid_cache[key] = cached
+            return cached, 1
+        raise ValidationError(
+            f"{label}: {channels}-channel pipette cannot address {len(c_indices)}-row labware "
+            f"'{alias}' ({item.load_name}); expected {channels}-row plate or 1-row reservoir"
+        )
 
     def _aspirate_species(
         self,
         mount: str,
-        ref: WellRef,
+        wid: int,
         label: str,
         *,
         allow_contamination: bool,
     ) -> None:
-        src_sp = self.well_species.get(ref, set())
-        tip_sp = self.tip_species[mount]
-        if tip_sp and not (tip_sp <= src_sp) and not allow_contamination:
-            foreign = sorted(tip_sp - src_sp)
-            present = sorted(src_sp) if src_sp else ["<unlabeled>"]
+        src_sp = self.well_species_mask[wid]
+        tip_sp = self.tip_species_mask[mount]
+        if tip_sp and (tip_sp & ~src_sp) and not allow_contamination:
+            foreign = self._decode_mask(tip_sp & ~src_sp)
+            present = self._decode_mask(src_sp) if src_sp else ["<unlabeled>"]
             raise ValidationError(
                 f"{label}: cross-contamination on pipette '{mount}': tip carrying {foreign} "
-                f"cannot aspirate from {_well_label(ref)} containing {present} "
+                f"cannot aspirate from {self._wid_label(wid)} containing {present} "
                 "(use new_tip: 'always', dispense_position: 'top', or set allow_contamination: true)"
             )
-        tip_sp.update(src_sp)
+        self.tip_species_mask[mount] = tip_sp | src_sp
 
     def _dispense_species(
         self,
         mount: str,
-        ref: WellRef,
+        wid: int,
         label: str,
         *,
         dispense_position: str = "bottom",
-        expected_src_species: set[str] | None = None,
+        expected_src_mask: int | None = None,
         allow_contamination: bool = False,
     ) -> None:
-        tip_sp = self.tip_species[mount]
-        dst_existing_sp = set(self.well_species.get(ref, set()))
-        was_nonempty = self.volumes.get(ref, 0.0) > VOLUME_TOLERANCE
+        tip_sp = self.tip_species_mask[mount]
+        dst_existing_sp = self.well_species_mask[wid]
+        was_nonempty = self.volumes[wid] > VOLUME_TOLERANCE
 
         if (
-            expected_src_species is not None
+            expected_src_mask is not None
             and tip_sp
-            and not (tip_sp <= (expected_src_species | dst_existing_sp))
+            and (tip_sp & ~(expected_src_mask | dst_existing_sp))
             and not allow_contamination
         ):
-            foreign = sorted(tip_sp - expected_src_species - dst_existing_sp)
-            present = sorted(dst_existing_sp) if dst_existing_sp else ["<empty>"]
+            foreign = self._decode_mask(tip_sp & ~(expected_src_mask | dst_existing_sp))
+            present = self._decode_mask(dst_existing_sp) if dst_existing_sp else ["<empty>"]
             raise ValidationError(
                 f"{label}: cross-contamination on pipette '{mount}': tip carrying {foreign} "
-                f"cannot dispense into {_well_label(ref)} containing {present} "
+                f"cannot dispense into {self._wid_label(wid)} containing {present} "
                 "(use new_tip: 'always', dispense_position: 'top', or set allow_contamination: true)"
             )
 
         if tip_sp:
-            self.well_species.setdefault(ref, set()).update(tip_sp)
+            self.well_species_mask[wid] = dst_existing_sp | tip_sp
         if dispense_position == "bottom" and was_nonempty:
-            tip_sp.update(dst_existing_sp if dst_existing_sp else {"<unlabeled>"})
+            self.tip_species_mask[mount] = tip_sp | (dst_existing_sp if dst_existing_sp else 1)
 
     def _mix_species(
         self,
         mount: str,
-        ref: WellRef,
+        wid: int,
         label: str,
         *,
         allow_contamination: bool,
     ) -> None:
-        well_sp = self.well_species.get(ref, set())
-        tip_sp = self.tip_species[mount]
-        if tip_sp and not (tip_sp <= well_sp) and not allow_contamination:
-            foreign = sorted(tip_sp - well_sp)
-            present = sorted(well_sp) if well_sp else ["<unlabeled>"]
+        well_sp = self.well_species_mask[wid]
+        tip_sp = self.tip_species_mask[mount]
+        if tip_sp and (tip_sp & ~well_sp) and not allow_contamination:
+            foreign = self._decode_mask(tip_sp & ~well_sp)
+            present = self._decode_mask(well_sp) if well_sp else ["<unlabeled>"]
             raise ValidationError(
                 f"{label}: cross-contamination on pipette '{mount}': tip carrying {foreign} "
-                f"cannot mix {_well_label(ref)} containing {present} "
+                f"cannot mix {self._wid_label(wid)} containing {present} "
                 "(use new_tip: 'always' or set allow_contamination: true)"
             )
-        tip_sp.update(well_sp)
-        if tip_sp:
-            self.well_species.setdefault(ref, set()).update(tip_sp)
+        merged = tip_sp | well_sp
+        self.tip_species_mask[mount] = merged
+        if merged:
+            self.well_species_mask[wid] = merged
 
-    def remove(self, ref: WellRef, volume: float, label: str) -> None:
-        current = self.volumes.get(ref, 0.0)
+    def remove(self, wid: int, volume: float, label: str) -> None:
+        current = self.volumes[wid]
         if volume > current + VOLUME_TOLERANCE:
             raise ValidationError(
-                f"{label}: aspirating {_fmt_ul(volume)} uL from {_well_label(ref)}, which holds "
+                f"{label}: aspirating {_fmt_ul(volume)} uL from {self._wid_label(wid)}, which holds "
                 f"only {_fmt_ul(current)} uL (declare starting volumes under 'liquids')"
             )
-        self.volumes[ref] = max(0.0, current - volume)
-        self.peak_volumes.setdefault(ref, current)
+        rem = current - volume
+        self.volumes[wid] = rem if rem > 0.0 else 0.0
+        if not self._touched_flags[wid]:
+            self._touched_flags[wid] = 1
+            self._touched_wids.append(wid)
 
-    def add(self, ref: WellRef, volume: float, label: str) -> None:
-        new_volume = self.volumes.get(ref, 0.0) + volume
-        max_vol = self.deck[ref.labware].spec.max_volume_for(ref.well)
+    def add(self, wid: int, volume: float, label: str) -> None:
+        new_volume = self.volumes[wid] + volume
+        max_vol = self.capacities[wid]
         if new_volume > max_vol + VOLUME_TOLERANCE:
             raise ValidationError(
-                f"{label}: dispensing {_fmt_ul(volume)} uL brings {_well_label(ref)} to "
+                f"{label}: dispensing {_fmt_ul(volume)} uL brings {self._wid_label(wid)} to "
                 f"{_fmt_ul(new_volume)} uL, which exceeds well capacity {_fmt_ul(max_vol)} uL"
             )
-        self.volumes[ref] = new_volume
-        if new_volume > self.peak_volumes.get(ref, 0.0):
-            self.peak_volumes[ref] = new_volume
+        self.volumes[wid] = new_volume
+        if new_volume > self.peak_volumes[wid]:
+            self.peak_volumes[wid] = new_volume
+        if not self._touched_flags[wid]:
+            self._touched_flags[wid] = 1
+            self._touched_wids.append(wid)
 
-    def check_mix(self, ref: WellRef, volume: float, label: str) -> None:
-        current = self.volumes.get(ref, 0.0)
+    def check_mix(self, wid: int, volume: float, label: str) -> None:
+        current = self.volumes[wid]
         if volume > current + VOLUME_TOLERANCE:
             raise ValidationError(
                 f"{label}: mix volume {_fmt_ul(volume)} uL is more than the "
-                f"{_fmt_ul(current)} uL in {_well_label(ref)}"
+                f"{_fmt_ul(current)} uL in {self._wid_label(wid)}"
             )
-        self.peak_volumes.setdefault(ref, current)
+        if not self._touched_flags[wid]:
+            self._touched_flags[wid] = 1
+            self._touched_wids.append(wid)
 
     def apply(self, step: LoweredStep, label: str, *, allow_contamination: bool = False) -> None:
         if isinstance(step, (PickUpTipStep, DropTipStep)):
-            self.tip_species[step.pipette] = set()
+            self.tip_species_mask[step.pipette] = 0
             return
 
         if isinstance(step, TransferStep):
@@ -1098,55 +1209,55 @@ class _WellVolumeTracker:
             )
 
             srcs, dsts = list(step.src), list(step.dst)
-            if len(srcs) == 1:
+            if len(srcs) == 1 and len(dsts) > 1:
                 srcs = srcs * len(dsts)
-            elif len(dsts) == 1:
+            elif len(dsts) == 1 and len(srcs) > 1:
                 dsts = dsts * len(srcs)
 
+            mount = step.pipette
+            disp_pos = step.dispense_position
+            mix_after = step.mix_after
             if step.new_tip == "once":
-                self.tip_species[step.pipette] = set()
+                self.tip_species_mask[mount] = 0
             for src, dst in zip(srcs, dsts):
-                src_wells, src_mult = _resolve_channel_target(src, self.deck, channels, label)
-                dst_wells, dst_mult = _resolve_channel_target(dst, self.deck, channels, label)
-                pair_src_sp: set[str] = set()
-                for s_ref in src_wells:
-                    pair_src_sp.update(self.well_species.get(s_ref, set()))
+                src_wids, src_mult = self._resolve_wids(src, channels, label)
+                dst_wids, dst_mult = self._resolve_wids(dst, channels, label)
+                pair_src_mask = 0
+                for s_wid in src_wids:
+                    pair_src_mask |= self.well_species_mask[s_wid]
 
                 for stroke_group in stroke_groups:
                     if step.new_tip == "always":
-                        self.tip_species[step.pipette] = set()
+                        self.tip_species_mask[mount] = 0
                     for stroke_vol in stroke_group:
-                        for s_ref in src_wells:
+                        s_delta = stroke_vol * src_mult
+                        for s_wid in src_wids:
                             self._aspirate_species(
-                                step.pipette,
-                                s_ref,
-                                label,
-                                allow_contamination=allow_contamination,
+                                mount, s_wid, label, allow_contamination=allow_contamination
                             )
-                            self.remove(s_ref, stroke_vol * src_mult, label)
-                        for d_ref in dst_wells:
+                            self.remove(s_wid, s_delta, label)
+                        d_delta = stroke_vol * dst_mult
+                        for d_wid in dst_wids:
                             self._dispense_species(
-                                step.pipette,
-                                d_ref,
+                                mount,
+                                d_wid,
                                 label,
-                                dispense_position=step.dispense_position,
-                                expected_src_species=pair_src_sp,
+                                dispense_position=disp_pos,
+                                expected_src_mask=pair_src_mask,
                                 allow_contamination=allow_contamination,
                             )
-                            self.add(d_ref, stroke_vol * dst_mult, label)
-                        if step.mix_after is not None:
-                            for d_ref in dst_wells:
-                                self.check_mix(d_ref, step.mix_after[1] * dst_mult, label)
+                            self.add(d_wid, d_delta, label)
+                        if mix_after is not None:
+                            m_vol = mix_after[1] * dst_mult
+                            for d_wid in dst_wids:
+                                self.check_mix(d_wid, m_vol, label)
                                 self._mix_species(
-                                    step.pipette,
-                                    d_ref,
-                                    label,
-                                    allow_contamination=allow_contamination,
+                                    mount, d_wid, label, allow_contamination=allow_contamination
                                 )
                     if step.new_tip == "always":
-                        self.tip_species[step.pipette] = set()
+                        self.tip_species_mask[mount] = 0
             if step.new_tip == "once":
-                self.tip_species[step.pipette] = set()
+                self.tip_species_mask[mount] = 0
 
         elif isinstance(step, DistributeStep):
             pip = self.pipettes[step.pipette]
@@ -1164,77 +1275,88 @@ class _WellVolumeTracker:
             )
             total_aspirated = step.volume * len(step.dst) + disp_vol * len(chunks)
 
-            src_wells, src_mult = _resolve_channel_target(step.src, self.deck, channels, label)
-            src_sp_union: set[str] = set()
-            for s_ref in src_wells:
-                src_sp_union.update(self.well_species.get(s_ref, set()))
-                current = self.volumes.get(s_ref, 0.0)
+            src_wids, src_mult = self._resolve_wids(step.src, channels, label)
+            src_sp_union = 0
+            for s_wid in src_wids:
+                src_sp_union |= self.well_species_mask[s_wid]
+                current = self.volumes[s_wid]
                 if total_aspirated * src_mult > current + VOLUME_TOLERANCE:
                     raise ValidationError(
                         f"{label}: aspirating {_fmt_ul(total_aspirated * src_mult)} uL from "
-                        f"{_well_label(s_ref)}, which holds only {_fmt_ul(current)} uL "
+                        f"{self._wid_label(s_wid)}, which holds only {_fmt_ul(current)} uL "
                         "(declare starting volumes under 'liquids')"
                     )
 
+            mount = step.pipette
+            disp_pos = step.dispense_position
             if step.new_tip == "once":
-                self.tip_species[step.pipette] = set()
+                self.tip_species_mask[mount] = 0
             idx = 0
             for chunk_len in chunks:
                 chunk_dsts = step.dst[idx : idx + chunk_len]
-                chunk_asp = step.volume * chunk_len + disp_vol
-                for s_ref in src_wells:
+                chunk_asp = (step.volume * chunk_len + disp_vol) * src_mult
+                for s_wid in src_wids:
                     self._aspirate_species(
-                        step.pipette, s_ref, label, allow_contamination=allow_contamination
+                        mount, s_wid, label, allow_contamination=allow_contamination
                     )
-                    self.remove(s_ref, chunk_asp * src_mult, label)
+                    self.remove(s_wid, chunk_asp, label)
                 for dst in chunk_dsts:
-                    dst_wells, dst_mult = _resolve_channel_target(dst, self.deck, channels, label)
-                    for d_ref in dst_wells:
+                    dst_wids, dst_mult = self._resolve_wids(dst, channels, label)
+                    d_delta = step.volume * dst_mult
+                    for d_wid in dst_wids:
                         self._dispense_species(
-                            step.pipette,
-                            d_ref,
+                            mount,
+                            d_wid,
                             label,
-                            dispense_position=step.dispense_position,
-                            expected_src_species=src_sp_union,
+                            dispense_position=disp_pos,
+                            expected_src_mask=src_sp_union,
                             allow_contamination=allow_contamination,
                         )
-                        self.add(d_ref, step.volume * dst_mult, label)
+                        self.add(d_wid, d_delta, label)
                 idx += chunk_len
             if step.new_tip == "once":
-                self.tip_species[step.pipette] = set()
+                self.tip_species_mask[mount] = 0
 
         elif isinstance(step, MixStep):
             pip = self.pipettes[step.pipette]
             channels = pip.spec.channels
+            mount = step.pipette
             for well in step.wells:
-                w_refs, w_mult = _resolve_channel_target(well, self.deck, channels, label)
-                for w_ref in w_refs:
-                    self.check_mix(w_ref, step.volume * w_mult, label)
+                w_wids, w_mult = self._resolve_wids(well, channels, label)
+                m_vol = step.volume * w_mult
+                for w_wid in w_wids:
+                    self.check_mix(w_wid, m_vol, label)
                     self._mix_species(
-                        step.pipette, w_ref, label, allow_contamination=allow_contamination
+                        mount, w_wid, label, allow_contamination=allow_contamination
                     )
 
         elif isinstance(step, DiscardStep):
             pip = self.pipettes[step.pipette]
             channels = pip.spec.channels
-            src_wells, src_mult = _resolve_channel_target(step.src, self.deck, channels, label)
+            mount = step.pipette
+            src_wids, src_mult = self._resolve_wids(step.src, channels, label)
             for stroke_vol in step.effective_strokes():
-                for s_ref in src_wells:
+                s_delta = stroke_vol * src_mult
+                for s_wid in src_wids:
                     self._aspirate_species(
-                        step.pipette, s_ref, label, allow_contamination=allow_contamination
+                        mount, s_wid, label, allow_contamination=allow_contamination
                     )
-                    self.remove(s_ref, stroke_vol * src_mult, label)
+                    self.remove(s_wid, s_delta, label)
 
     def summaries(self) -> dict[str, WellSummary]:
-        all_wells = set(self.initial_volumes) | set(self.volumes) | set(self.peak_volumes)
+        items: list[tuple[str, str, int]] = []
+        for wid in self._touched_wids:
+            alias, well = self._wid_to_key(wid)
+            items.append((alias, well, wid))
+        items.sort(key=lambda t: (t[0], t[1]))
         out: dict[str, WellSummary] = {}
-        for ref in sorted(all_wells, key=lambda r: (r.labware, r.well)):
-            init_v = self.initial_volumes.get(ref, 0.0)
-            final_v = self.volumes.get(ref, 0.0)
-            peak_v = max(init_v, final_v, self.peak_volumes.get(ref, 0.0))
-            cap_v = self.deck[ref.labware].spec.max_volume_for(ref.well)
-            sp = tuple(sorted(self.well_species.get(ref, set())))
-            out[ref.key()] = WellSummary(
+        for alias, well, wid in items:
+            init_v = self.initial_volumes[wid]
+            final_v = self.volumes[wid]
+            peak_v = max(init_v, final_v, self.peak_volumes[wid])
+            cap_v = self.capacities[wid]
+            sp = tuple(self._decode_mask(self.well_species_mask[wid]))
+            out[f"{alias}:{well}"] = WellSummary(
                 initial_ul=init_v,
                 peak_ul=peak_v,
                 final_ul=final_v,

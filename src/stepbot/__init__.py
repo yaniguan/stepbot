@@ -1,11 +1,18 @@
 """stepbot: compiler from simple protocol steps to Opentrons Python API v2."""
 
+from stepbot.batch_verifier import (
+    BatchDeckVerifier,
+    BatchProtocolProgram,
+    BatchVerifyResult,
+    verify_protocols_batch,
+)
 from stepbot.catalog import LIQUID_CLASS_CATALOG, LiquidClassSpec, normalize_liquid_class_name
 from stepbot.checker import (
     CheckResult,
     PrimitiveAction,
     check_protocol,
     check_protocol_source,
+    check_protocols_batch,
     reduce_mock_log_actions,
     reduce_opentrons_runlog_actions,
 )
@@ -36,18 +43,34 @@ from stepbot.models import (
     plan_distribute_chunks,
     plan_transfer_strokes,
 )
-from stepbot.robot_http import HardwareRunAdapter, HardwareRunResult, OpentronsHttpRunAdapter
+from stepbot.robot_http import (
+    MIN_SAFE_LABWARE_Z_OFFSET_MM,
+    DryRunAuditTransport,
+    HardwarePreflightReport,
+    HardwareRunAdapter,
+    HardwareRunResult,
+    HttpAuditFrame,
+    OpentronsHttpRunAdapter,
+    validate_labware_offsets,
+)
 
 __all__ = [
+    "BatchDeckVerifier",
+    "BatchProtocolProgram",
+    "BatchVerifyResult",
     "CheckResult",
     "CompiledMcpBundle",
     "DEFAULT_MAX_CONSUMED_NONCES",
     "DEFAULT_MCP_SECRET_KEY",
+    "DryRunAuditTransport",
+    "HardwarePreflightReport",
     "HardwareRunAdapter",
     "HardwareRunResult",
+    "HttpAuditFrame",
     "LEAN_MCP_SCHEMA_VERSION",
     "LIQUID_CLASS_CATALOG",
     "LiquidClassSpec",
+    "MIN_SAFE_LABWARE_Z_OFFSET_MM",
     "McpPersistentState",
     "McpSecurityViolation",
     "OpentronsHttpRunAdapter",
@@ -59,6 +82,7 @@ __all__ = [
     "build_protocol_manifest",
     "check_protocol",
     "check_protocol_source",
+    "check_protocols_batch",
     "check_twinstep_protocol",
     "compile_file",
     "compile_protocol",
@@ -78,6 +102,8 @@ __all__ = [
     "reduce_mock_log_actions",
     "reduce_opentrons_runlog_actions",
     "save_mcp_state_atomic",
+    "validate_labware_offsets",
+    "verify_protocols_batch",
 ]
 
 __version__ = "0.1.0"
