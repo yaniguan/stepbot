@@ -55,6 +55,15 @@ def _build_parser() -> argparse.ArgumentParser:
         "-v", "--verbose", action="store_true", help="Print the full simulated run log."
     )
 
+    coexec_cmd = sub.add_parser(
+        "coexec",
+        help="Merge decks and interleave protocols on one robot; report duty cycle and speed-up.",
+    )
+    coexec_cmd.add_argument("inputs", type=Path, nargs="+", help="Protocol YAML/JSON files.")
+    coexec_cmd.add_argument(
+        "-o", "--output", type=Path, default=None, help="Write a protocol-trajectory/v1 JSON file."
+    )
+
     mcp_compile_cmd = sub.add_parser(
         "mcp-compile",
         help="Compile a YAML/JSON protocol and mint a wire-compatible lean-mcp/v1 envelope.",
@@ -200,6 +209,26 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"Wrote {args.output}")
         if args.manifest is not None and args.output is not None:
             print(f"Wrote manifest {args.manifest}")
+        return 0
+
+    if args.command == "coexec":
+        from stepbot.coexec import coexecute
+        from stepbot.compiler import load_protocol_data, parse_and_validate
+
+        try:
+            specs = {
+                path.stem: parse_and_validate(load_protocol_data(path)) for path in args.inputs
+            }
+            co_result = coexecute(specs)
+        except (ValidationError, ValueError, OSError) as exc:
+            print(f"Co-execution error: {exc}", file=sys.stderr)
+            return 1
+        record = co_result.to_dict()
+        if args.output is not None:
+            args.output.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        summary = {k: v for k, v in co_result.metrics.items() if k != "per_protocol"}
+        summary["remapped"] = [list(r) for r in co_result.deck.remapped]
+        print(json.dumps(summary, indent=2))
         return 0
 
     if args.command == "check":
