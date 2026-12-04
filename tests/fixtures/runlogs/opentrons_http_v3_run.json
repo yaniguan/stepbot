@@ -1,0 +1,212 @@
+{
+  "run_id": "ot_http_v3_elisa_wash_001",
+  "provenance": {
+    "source_repo": "Opentrons/opentrons",
+    "spdx_license": "Apache-2.0",
+    "source_url": "https://github.com/Opentrons/opentrons"
+  },
+  "data": {
+    "id": "ot_http_v3_elisa_wash_001",
+    "status": "succeeded",
+    "commands": [
+      {
+        "id": "cmd-01",
+        "commandType": "loadModule",
+        "status": "succeeded",
+        "createdAt": "2026-04-10T09:00:00.000Z",
+        "startedAt": "2026-04-10T09:00:00.050Z",
+        "completedAt": "2026-04-10T09:00:00.150Z",
+        "params": {
+          "moduleId": "hs_mod_1",
+          "location": { "slotName": "1" }
+        },
+        "result": {}
+      },
+      {
+        "id": "cmd-02",
+        "commandType": "loadLabware",
+        "status": "succeeded",
+        "createdAt": "2026-04-10T09:00:00.160Z",
+        "startedAt": "2026-04-10T09:00:00.180Z",
+        "completedAt": "2026-04-10T09:00:00.240Z",
+        "params": {
+          "labwareId": "assay_plate",
+          "loadName": "corning_96_wellplate_360ul_flat",
+          "location": { "moduleId": "hs_mod_1" }
+        },
+        "result": {}
+      },
+      {
+        "id": "cmd-03",
+        "commandType": "loadLabware",
+        "status": "succeeded",
+        "createdAt": "2026-04-10T09:00:00.250Z",
+        "startedAt": "2026-04-10T09:00:00.270Z",
+        "completedAt": "2026-04-10T09:00:00.320Z",
+        "params": {
+          "labwareId": "reagent_res",
+          "loadName": "nest_12_reservoir_15ml",
+          "location": { "slotName": "2" }
+        },
+        "result": {}
+      },
+      {
+        "id": "cmd-04",
+        "commandType": "loadLabware",
+        "status": "succeeded",
+        "createdAt": "2026-04-10T09:00:00.330Z",
+        "startedAt": "2026-04-10T09:00:00.350Z",
+        "completedAt": "2026-04-10T09:00:00.400Z",
+        "params": {
+          "labwareId": "tiprack_300",
+          "loadName": "opentrons_96_tiprack_300ul",
+          "location": { "slotName": "3" }
+        },
+        "result": {}
+      },
+      {
+        "id": "cmd-05",
+        "commandType": "loadPipette",
+        "status": "succeeded",
+        "createdAt": "2026-04-10T09:00:00.410Z",
+        "startedAt": "2026-04-10T09:00:00.430Z",
+        "completedAt": "2026-04-10T09:00:00.500Z",
+        "params": {
+          "pipetteId": "pip_left",
+          "pipetteName": "p300_single_gen2",
+          "mount": "left"
+        },
+        "result": {}
+      },
+      {
+        "id": "cmd-06",
+        "commandType": "loadLiquid",
+        "status": "succeeded",
+        "createdAt": "2026-04-10T09:00:00.510Z",
+        "startedAt": "2026-04-10T09:00:00.520Z",
+        "completedAt": "2026-04-10T09:00:00.550Z",
+        "params": {
+          "liquidId": "pbs_buffer",
+          "labwareId": "reagent_res",
+          "volumeByWell": { "A1": 5000.0, "A2": 3000.0 }
+        },
+        "result": {}
+      },
+      {
+        "id": "cmd-07",
+        "commandType": "pickUpTip",
+        "status": "succeeded",
+        "createdAt": "2026-04-10T09:00:00.560Z",
+        "startedAt": "2026-04-10T09:00:00.600Z",
+        "completedAt": "2026-04-10T09:00:01.850Z",
+        "params": {
+          "pipetteId": "pip_left",
+          "labwareId": "tiprack_300",
+          "wellName": "A1"
+        },
+        "result": {}
+      },
+      {
+        "id": "cmd-08",
+        "commandType": "aspirate",
+        "status": "succeeded",
+        "createdAt": "2026-04-10T09:00:01.860Z",
+        "startedAt": "2026-04-10T09:00:01.900Z",
+        "completedAt": "2026-04-10T09:00:03.400Z",
+        "params": {
+          "pipetteId": "pip_left",
+          "labwareId": "reagent_res",
+          "wellName": "A1",
+          "volume": 120.5,
+          "flowRate": 92.86
+        },
+        "result": { "volume": 120.5 }
+      },
+      {
+        "id": "cmd-09",
+        "commandType": "dispense",
+        "status": "succeeded",
+        "createdAt": "2026-04-10T09:00:03.410Z",
+        "startedAt": "2026-04-10T09:00:03.450Z",
+        "completedAt": "2026-04-10T09:00:04.950Z",
+        "params": {
+          "pipetteId": "pip_left",
+          "labwareId": "assay_plate",
+          "wellName": "A1",
+          "volume": 120.5,
+          "flowRate": 92.86
+        },
+        "result": { "volume": 120.5 }
+      },
+      {
+        "id": "cmd-10",
+        "commandType": "mix",
+        "status": "succeeded",
+        "createdAt": "2026-04-10T09:00:04.960Z",
+        "startedAt": "2026-04-10T09:00:05.000Z",
+        "completedAt": "2026-04-10T09:00:08.000Z",
+        "params": {
+          "pipetteId": "pip_left",
+          "labwareId": "assay_plate",
+          "wellName": "A1",
+          "volume": 80.0,
+          "repetitions": 3
+        },
+        "result": {}
+      },
+      {
+        "id": "cmd-11",
+        "commandType": "blowOut",
+        "status": "succeeded",
+        "createdAt": "2026-04-10T09:00:08.010Z",
+        "startedAt": "2026-04-10T09:00:08.040Z",
+        "completedAt": "2026-04-10T09:00:08.540Z",
+        "params": {
+          "pipetteId": "pip_left",
+          "labwareId": "assay_plate",
+          "wellName": "A1"
+        },
+        "result": {}
+      },
+      {
+        "id": "cmd-12",
+        "commandType": "dropTip",
+        "status": "succeeded",
+        "createdAt": "2026-04-10T09:00:08.550Z",
+        "startedAt": "2026-04-10T09:00:08.600Z",
+        "completedAt": "2026-04-10T09:00:09.900Z",
+        "params": {
+          "pipetteId": "pip_left",
+          "labwareId": "fixedTrash",
+          "wellName": "A1"
+        },
+        "result": {}
+      },
+      {
+        "id": "cmd-13",
+        "commandType": "heaterShaker/setTargetTemperature",
+        "status": "succeeded",
+        "createdAt": "2026-04-10T09:00:09.910Z",
+        "startedAt": "2026-04-10T09:00:09.950Z",
+        "completedAt": "2026-04-10T09:00:10.350Z",
+        "params": {
+          "moduleId": "hs_mod_1",
+          "celsius": 37.0
+        },
+        "result": {}
+      },
+      {
+        "id": "cmd-14",
+        "commandType": "waitForDuration",
+        "status": "succeeded",
+        "createdAt": "2026-04-10T09:00:10.360Z",
+        "startedAt": "2026-04-10T09:00:10.400Z",
+        "completedAt": "2026-04-10T09:00:40.400Z",
+        "params": {
+          "seconds": 30.0
+        },
+        "result": {}
+      }
+    ]
+  }
+}

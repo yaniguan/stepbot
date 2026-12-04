@@ -1,0 +1,74 @@
+{
+  "run_id": "ot_sim_tree_pcr_setup_001",
+  "provenance": {
+    "source_repo": "Opentrons/opentrons",
+    "spdx_license": "Apache-2.0",
+    "source_url": "https://github.com/Opentrons/opentrons"
+  },
+  "initial_volumes_ul": {
+    "2:A1": 500.0,
+    "2:A2": 500.0
+  },
+  "runlog": [
+    {
+      "level": 0,
+      "payload": {
+        "text": "Transferring 25.0 from A1 of NEST 12 Well Reservoir 15 mL on slot 2 to A1 of NEST 96 Well Plate 100 µL PCR Full Skirt on slot 1",
+        "instrument": "p20_single_gen2"
+      },
+      "logs": [
+        {
+          "level": 1,
+          "payload": {
+            "text": "Picking up tip from A1 of Opentrons 96 Filter Tip Rack 20 µL on slot 3",
+            "instrument": "p20_single_gen2"
+          }
+        },
+        {
+          "level": 1,
+          "payload": {
+            "text": "Aspirating 15.0 uL from A1 of NEST 12 Well Reservoir 15 mL on slot 2 at 7.56 uL/sec",
+            "instrument": "p20_single_gen2"
+          }
+        },
+        {
+          "level": 1,
+          "payload": {
+            "text": "Air gap of 2.0 uL",
+            "instrument": "p20_single_gen2"
+          },
+          "logs": [
+            {
+              "level": 2,
+              "payload": {
+                "text": "Aspirating 2.0 uL from A1 of NEST 12 Well Reservoir 15 mL on slot 2 at 7.56 uL/sec",
+                "instrument": "p20_single_gen2"
+              }
+            }
+          ]
+        },
+        {
+          "level": 1,
+          "payload": {
+            "text": "Dispensing 17.0 uL into A1 of NEST 96 Well Plate 100 µL PCR Full Skirt on slot 1 at 7.56 uL/sec",
+            "instrument": "p20_single_gen2"
+          }
+        },
+        {
+          "level": 1,
+          "payload": {
+            "text": "Dropping tip into Trash Bin on slot 12",
+            "instrument": "p20_single_gen2"
+          }
+        }
+      ]
+    },
+    {
+      "level": 0,
+      "payload": {
+        "text": "Delaying for 1 minutes and 15.0 seconds",
+        "instrument": "p20_single_gen2"
+      }
+    }
+  ]
+}
