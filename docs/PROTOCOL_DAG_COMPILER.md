@@ -34,7 +34,7 @@ flowchart LR
 
 2. **LLM Non-Standard Bench-Note Intake (`NonStandardBenchNoteCompiler`)**
    - Pluggable structured JSON-schema clients (`OpenAIJsonSchemaClient`,
-     `GeminiJsonSchemaClient`, `AnthropicJsonSchemaClient`) over Python stdlib HTTPS HTTP LLM backends have no default model: pass `model=...` (or `--model`) or set the `LLM_MODEL` environment variable.
+     `GeminiJsonSchemaClient`, `AnthropicJsonSchemaClient`) over Python stdlib HTTPS HTTP LLM backends have no default model: pass `model=...` or set the `LLM_MODEL` environment variable.
      plus a deterministic offline semantic-clause compiler (`OfflineSemanticClauseParser`).
    - Normalizes wet-lab shorthands (`"RT"` -> `25 C`, `"ice"` -> `4 C`, `"O/N"` ->
      `43,200 s`, `"50 uL"` / `"0.1 mL"` / `"500 nL"`), reorders retroactive clauses
