@@ -1648,7 +1648,8 @@ _CANON_DISTRIBUTE_RE = re.compile(
     r"new_tip=('once'|'never')(?:, disposal_volume=([0-9]+(?:\.[0-9]+)?))?\)$"
 )
 _CANON_DELAY_RE = re.compile(
-    r"^protocol\.delay\((?:minutes=([0-9]+(?:\.[0-9]+)?))?(?:, )?(?:seconds=([0-9]+(?:\.[0-9]+)?))?\)$"
+    r"^protocol\.delay\((?:minutes=([0-9]+(?:\.[0-9]+)?)(?:, seconds=([0-9]+(?:\.[0-9]+)?))?"
+    r"|seconds=([0-9]+(?:\.[0-9]+)?))\)$"
 )
 
 
@@ -1717,10 +1718,16 @@ def _try_run_canonical_protocol(source: str) -> CheckResult | None:
 
     Returns `None` on any non-canonical construct so `_check_source_with_mock`
     falls back seamlessly to `_parse_safe_protocol_ast` + `_SafeProtocolInterpreter`.
+    Sources that are not valid Python, or whose `run` body is empty, also fall back
+    so the AST path reports the error.
     """
     marker = "\n\n\ndef run(protocol):\n"
     def_idx = source.find(marker)
     if def_idx < 0:
+        return None
+    try:
+        ast.parse(source)
+    except (SyntaxError, ValueError):
         return None
     header = source[:def_idx]
     hm = _CANON_HEADER_RE.match(header)
@@ -1904,9 +1911,10 @@ def _try_run_canonical_protocol(source: str) -> CheckResult | None:
             continue
 
         m = _CANON_DELAY_RE.match(stmt)
-        if m is not None and (m.group(1) is not None or m.group(2) is not None):
+        if m is not None:
+            secs_s = m.group(2) if m.group(2) is not None else m.group(3)
             mins = float(m.group(1)) if m.group(1) is not None else 0.0
-            secs = float(m.group(2)) if m.group(2) is not None else 0.0
+            secs = float(secs_s) if secs_s is not None else 0.0
             ops.append(("delay", mins, secs))
             continue
 
@@ -1928,6 +1936,9 @@ def _try_run_canonical_protocol(source: str) -> CheckResult | None:
             ops.append(("pause", p_s))
             continue
 
+        return None
+
+    if not ops:
         return None
 
     # All lines matched canonical Opentrons v2 statements; execute against MockProtocolContext.
@@ -2238,7 +2249,7 @@ def check_protocols_batch(
     *,
     backend: str = "numpy",
     device: str = "cpu",
-    volume_mode: str = "int64_nl",
+    volume_mode: str = "float64_ul",
     check_contamination: bool = True,
 ) -> Any:
     """Vectorized fastpath checking `B` declarative protocol mappings via `BatchDeckVerifier`."""

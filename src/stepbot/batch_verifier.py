@@ -75,7 +75,11 @@ except ImportError:  # pragma: no cover
 MAX_DECK_SLOTS = 16
 MAX_PIPETTE_RACKS = 4
 NL_PER_UL = 1_000
-NL_TOLERANCE = 1
+# Integer nanoliter comparisons are exact; `int64_nl` is only used for programs whose
+# volumes are whole nanoliters (see `_program_is_nl_exact`), otherwise the scalar
+# `VOLUME_TOLERANCE` float path is used so verdicts never depend on 1 nL rounding.
+NL_TOLERANCE = 0
+_NL_EXACT_EPS = 1e-6
 
 # Error codes (0 = valid; first non-zero error freezes protocol transitions)
 ERR_OK = 0
@@ -218,6 +222,23 @@ class BatchVerifyResult:
     def error_name(self, index: int) -> str:
         """Return canonical symbolic error category for protocol `index`."""
         return ERROR_CODE_NAMES.get(int(self.error_codes[index]), "unknown_error")
+
+
+def _is_whole_nl(vals_ul: NDArray[np.float64]) -> bool:
+    scaled = vals_ul * NL_PER_UL
+    fin = np.isfinite(scaled)
+    return bool((np.abs(scaled[fin] - np.rint(scaled[fin])) <= _NL_EXACT_EPS).all())
+
+
+def _program_is_nl_exact(prog: BatchProtocolProgram) -> bool:
+    """True when every volume the kernels quantize to `int64` nL is already a whole nL."""
+    with np.errstate(invalid="ignore", over="ignore"):
+        return (
+            _is_whole_nl(prog.init_volumes_ul)
+            and _is_whole_nl(prog.well_capacities_ul)
+            and _is_whole_nl(prog.op_vol_ul * prog.op_mult)
+            and _is_whole_nl(prog.op_disp_ul * prog.op_mult)
+        )
 
 
 def _is_raw_number(val: Any) -> TypeGuard[int | float]:
@@ -547,7 +568,7 @@ class BatchDeckVerifier:
         *,
         backend: str = "numpy",
         device: str = "cpu",
-        volume_mode: str = "int64_nl",
+        volume_mode: str = "float64_ul",
         check_contamination: bool = True,
         chunk_size: int = 4096,
     ) -> None:
@@ -1824,7 +1845,7 @@ class BatchDeckVerifier:
         S = prog.n_slots
         W = prog.n_wells
         SW = S * W
-        use_nl = self.volume_mode == "int64_nl"
+        use_nl = self.volume_mode == "int64_nl" and _program_is_nl_exact(prog)
         check_contam = self.check_contamination
 
         err_code: NDArray[np.int32] = prog.pre_error_code.copy()
@@ -2323,7 +2344,7 @@ class BatchDeckVerifier:
         B = prog.batch_size
         S = prog.n_slots
         W = prog.n_wells
-        use_nl = self.volume_mode == "int64_nl"
+        use_nl = self.volume_mode == "int64_nl" and _program_is_nl_exact(prog)
         check_contam = self.check_contamination
 
         with torch.no_grad():
@@ -2808,7 +2829,7 @@ def verify_protocols_batch(
     *,
     backend: str = "numpy",
     device: str = "cpu",
-    volume_mode: str = "int64_nl",
+    volume_mode: str = "float64_ul",
     check_contamination: bool = True,
 ) -> BatchVerifyResult:
     """Convenience entry point to batch-verify `B` protocol mappings via `BatchDeckVerifier`."""
