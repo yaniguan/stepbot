@@ -31,6 +31,17 @@ from stepbot.protocol_dag import (
 )
 
 
+def _resolve_llm_model(model: "str | None") -> str:
+    """Return the explicit model name, else ``$LLM_MODEL``; no vendor model is assumed."""
+    resolved = model or os.environ.get("LLM_MODEL")
+    if not resolved:
+        raise ValueError(
+            "No LLM model configured: pass model=... or set the LLM_MODEL environment variable."
+        )
+    return resolved
+
+
+
 class VagueBenchNoteError(ValidationError):
     """Raised when bench notes contain unquantified or ambiguous physical quantities."""
 
@@ -233,12 +244,12 @@ class OpenAIJsonSchemaClient:
     def __init__(
         self,
         *,
-        model: str = "gpt-4o-mini",
+        model: str | None = None,
         api_key: str | None = None,
         base_url: str | None = None,
         timeout_s: float = 30.0,
     ) -> None:
-        self.model = model
+        self.model = _resolve_llm_model(model)
         self.api_key = api_key or os.environ.get("OPENAI_API_KEY", "")
         self.base_url = (
             base_url or os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1")
@@ -297,11 +308,11 @@ class GeminiJsonSchemaClient:
     def __init__(
         self,
         *,
-        model: str = "gemini-2.5-flash",
+        model: str | None = None,
         api_key: str | None = None,
         timeout_s: float = 30.0,
     ) -> None:
-        self.model = model
+        self.model = _resolve_llm_model(model)
         self.api_key = api_key or os.environ.get("GEMINI_API_KEY", "")
         self.timeout_s = timeout_s
 
@@ -349,11 +360,11 @@ class AnthropicJsonSchemaClient:
     def __init__(
         self,
         *,
-        model: str = "claude-3-5-sonnet-latest",
+        model: str | None = None,
         api_key: str | None = None,
         timeout_s: float = 30.0,
     ) -> None:
-        self.model = model
+        self.model = _resolve_llm_model(model)
         self.api_key = api_key or os.environ.get("ANTHROPIC_API_KEY", "")
         self.timeout_s = timeout_s
 
