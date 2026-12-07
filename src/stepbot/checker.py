@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import math
 from pathlib import Path
 import re
@@ -2221,16 +2221,34 @@ def _check_with_mock(path: Path) -> CheckResult:
     return _check_source_with_mock(source, str(path))
 
 
-def check_protocol_source(source: str, *, use_mock: bool = False) -> CheckResult:
-    """Simulate an in-memory compiled Opentrons Python API v2 protocol string."""
+def check_protocol_source(
+    source: str, *, use_mock: bool = False, require_commands: bool = False
+) -> CheckResult:
+    """Simulate an in-memory compiled Opentrons Python API v2 protocol string.
+
+    `require_commands=True` turns a protocol that simulates cleanly but issues no liquid-handling
+    command (e.g. `def run(protocol): pass`) into a failure. Use it whenever the result is a
+    pass/fail signal for generated code (verifier gates, training rewards); the default keeps
+    parity with `opentrons.simulate`, which accepts an empty protocol.
+    """
+    result: CheckResult | None = None
     if not use_mock:
         with tempfile.TemporaryDirectory(prefix="stepbot_mcp_") as tmp_dir:
             tmp_file = Path(tmp_dir) / "protocol.py"
             tmp_file.write_text(source, encoding="utf-8", newline="\n")
-            real_result = _check_with_opentrons(tmp_file)
-            if real_result is not None:
-                return real_result
-    return _check_source_with_mock(source)
+            result = _check_with_opentrons(tmp_file)
+    if result is None:
+        result = _check_source_with_mock(source)
+    no_commands = result.command_count == 0 or (
+        result.backend == "mock" and not reduce_mock_log_actions(result.lines)
+    )
+    if require_commands and result.ok and no_commands:
+        result = replace(
+            result,
+            ok=False,
+            errors=tuple(result.errors) + ("Protocol issues no liquid-handling commands",),
+        )
+    return result
 
 
 def check_protocols_batch(
