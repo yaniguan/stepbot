@@ -195,6 +195,23 @@ Primitive-action `(action, volume, well, slot)` and tip-count parity against `op
 | NGS Library Prep & Dual-Index Barcoding (`OT-2` & `Flex`, settle delay + `touch_tip` ligase) | 6 | 6/6 | **6/6 (100.0%)** | 694 | 68 |
 | **Total** | **36** | **36/36** | **36/36 (100.0%)** | **3,607** | **971** |
 
+## Duty Cycle, Deck Merging & Co-Execution (`stepbot coexec`)
+
+A compiled protocol runs as one thread, so the pipette sits idle during every `delay`. `stepbot.coexec` estimates the busy time of each lowered step from a documented `TimingModel` (gantry moves and tip handling) and the pipettes' nominal flow rates, and reports the gantry duty cycle.
+
+It can also run several protocols on one robot:
+
+- **`merge_decks`**: gives every labware item a distinct slot and reports which items moved. Two protocols can share a mount only if they use the same pipette model.
+- **`coexecute`**: interleaves the protocols on the single gantry. A delay of 300 s or less is a `tight_window`: it is scheduled together with the block that follows it, so the gantry is reserved at the deadline. Longer delays are `flexible_hold`s, and other protocols run inside them.
+- **`check_schedule`**: re-verifies gantry exclusivity, step order and tight delays.
+- **Export**: the result is written as a `protocol-trajectory/v1` record for sequence-model training.
+
+```bash
+stepbot coexec examples/plate_fill.yaml examples/dilution_series.yaml -o trajectory.json
+```
+
+Example: `plate_fill` and `dilution_series`, each with a 20 min incubation and a 60 s timed delay added. Run one after the other they take 3,016 s; interleaved they take 1,690 s (1.78x), and gantry utilization rises from 16% to 28%. Durations are estimates, not measured run times.
+
 ## How it works
 
 1. **Parse and validate** (`stepbot.compiler`, `stepbot.wells`, `stepbot.catalog`):
