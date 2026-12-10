@@ -1,0 +1,5188 @@
+{
+  "pylabrobot_version_checked": "0.2.2",
+  "examples": [
+    {
+      "name": "Two-fold dilution series",
+      "robot_type": "OT-2",
+      "n_steps": 3,
+      "n_calls": 83,
+      "step_support_counts": {
+        "equivalent": 0,
+        "partial": 1,
+        "host": 2,
+        "none": 0
+      },
+      "steps_needing_opentrons_only": 0,
+      "missing_resources": [],
+      "protocol_constructs": {
+        "metadata.apiLevel": "none",
+        "define_liquid / load_liquid": "partial"
+      },
+      "resources": {
+        "plate": {
+          "opentrons": "corning_96_wellplate_360ul_flat",
+          "slot": "1",
+          "status": "factory",
+          "pylabrobot": "cor_96_wellplate_360uL_Fb",
+          "module": "pylabrobot.resources",
+          "note": ""
+        },
+        "reservoir": {
+          "opentrons": "nest_12_reservoir_15ml",
+          "slot": "2",
+          "status": "factory",
+          "pylabrobot": "nest_12_troughplate_15000uL_Vb",
+          "module": "pylabrobot.resources",
+          "note": ""
+        },
+        "tips": {
+          "opentrons": "opentrons_96_tiprack_300ul",
+          "slot": "3",
+          "status": "factory",
+          "pylabrobot": "opentrons_96_tiprack_300ul",
+          "module": "pylabrobot.resources",
+          "note": ""
+        }
+      },
+      "steps": [
+        {
+          "index": 0,
+          "kind": "comment",
+          "support": "host",
+          "plr_methods": [],
+          "unsupported": [],
+          "calls": []
+        },
+        {
+          "index": 1,
+          "kind": "dilution_series",
+          "support": "partial",
+          "plr_methods": [
+            "pick_up_tips",
+            "aspirate",
+            "dispense",
+            "discard_tips"
+          ],
+          "unsupported": [],
+          "calls": [
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips:A1"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A2"
+              ],
+              "vols": [
+                220.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A2"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A3"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "partial",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left",
+              "note": "no LiquidHandler.blow_out; use blow_out_air_volume on the preceding dispense"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A2"
+              ],
+              "vols": [
+                220.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A4"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A5"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "partial",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left",
+              "note": "no LiquidHandler.blow_out; use blow_out_air_volume on the preceding dispense"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A2"
+              ],
+              "vols": [
+                220.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A6"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A7"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "partial",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left",
+              "note": "no LiquidHandler.blow_out; use blow_out_air_volume on the preceding dispense"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A2"
+              ],
+              "vols": [
+                120.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A8"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "partial",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left",
+              "note": "no LiquidHandler.blow_out; use blow_out_air_volume on the preceding dispense"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips:B1"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A1"
+              ],
+              "vols": [
+                200.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A1"
+              ],
+              "vols": [
+                200.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips:C1"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A1"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A2"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A2"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A2"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A2"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A2"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A2"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A2"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A2"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A3"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A3"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A3"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A3"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A3"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A3"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A3"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A3"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A4"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A4"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A4"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A4"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A4"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A4"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A4"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A4"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A5"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A5"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A5"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A5"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A5"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A5"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A5"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A5"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A6"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A6"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A6"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A6"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A6"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A6"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A6"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A6"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A7"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A7"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A7"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A7"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A7"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A7"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A7"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A7"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A8"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A8"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A8"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A8"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A8"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A8"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A8"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A8"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "partial",
+              "resources": [
+                "trash"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left",
+              "note": "dispense into deck.get_trash_area(); trash must be a liquid-accepting resource"
+            },
+            {
+              "method": "dispense",
+              "support": "partial",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left",
+              "note": "no LiquidHandler.blow_out; use blow_out_air_volume on the preceding dispense"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "kind": "delay",
+          "support": "host",
+          "plr_methods": [
+            "asyncio.sleep"
+          ],
+          "unsupported": [],
+          "calls": [
+            {
+              "method": "asyncio.sleep",
+              "support": "host",
+              "note": "host-side wait"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Plate fill for absorbance read",
+      "robot_type": "OT-2",
+      "n_steps": 7,
+      "n_calls": 117,
+      "step_support_counts": {
+        "equivalent": 3,
+        "partial": 1,
+        "host": 3,
+        "none": 0
+      },
+      "steps_needing_opentrons_only": 0,
+      "missing_resources": [],
+      "protocol_constructs": {
+        "metadata.apiLevel": "none",
+        "define_liquid / load_liquid": "partial"
+      },
+      "resources": {
+        "plate": {
+          "opentrons": "corning_96_wellplate_360ul_flat",
+          "slot": "1",
+          "status": "factory",
+          "pylabrobot": "cor_96_wellplate_360uL_Fb",
+          "module": "pylabrobot.resources",
+          "note": ""
+        },
+        "reservoir": {
+          "opentrons": "nest_12_reservoir_15ml",
+          "slot": "2",
+          "status": "factory",
+          "pylabrobot": "nest_12_troughplate_15000uL_Vb",
+          "module": "pylabrobot.resources",
+          "note": ""
+        },
+        "tips": {
+          "opentrons": "opentrons_96_tiprack_300ul",
+          "slot": "3",
+          "status": "factory",
+          "pylabrobot": "opentrons_96_tiprack_300ul",
+          "module": "pylabrobot.resources",
+          "note": ""
+        }
+      },
+      "steps": [
+        {
+          "index": 0,
+          "kind": "comment",
+          "support": "host",
+          "plr_methods": [],
+          "unsupported": [],
+          "calls": []
+        },
+        {
+          "index": 1,
+          "kind": "distribute",
+          "support": "partial",
+          "plr_methods": [
+            "pick_up_tips",
+            "aspirate",
+            "dispense",
+            "discard_tips"
+          ],
+          "unsupported": [],
+          "calls": [
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips:A1"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A1"
+              ],
+              "vols": [
+                170.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A1"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "partial",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left",
+              "note": "no LiquidHandler.blow_out; use blow_out_air_volume on the preceding dispense"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A1"
+              ],
+              "vols": [
+                170.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A2"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "partial",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left",
+              "note": "no LiquidHandler.blow_out; use blow_out_air_volume on the preceding dispense"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A1"
+              ],
+              "vols": [
+                170.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A3"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "partial",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left",
+              "note": "no LiquidHandler.blow_out; use blow_out_air_volume on the preceding dispense"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A1"
+              ],
+              "vols": [
+                170.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A4"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "partial",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left",
+              "note": "no LiquidHandler.blow_out; use blow_out_air_volume on the preceding dispense"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A1"
+              ],
+              "vols": [
+                170.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A5"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "partial",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left",
+              "note": "no LiquidHandler.blow_out; use blow_out_air_volume on the preceding dispense"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A1"
+              ],
+              "vols": [
+                170.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A6"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "partial",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left",
+              "note": "no LiquidHandler.blow_out; use blow_out_air_volume on the preceding dispense"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A1"
+              ],
+              "vols": [
+                170.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A7"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "partial",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left",
+              "note": "no LiquidHandler.blow_out; use blow_out_air_volume on the preceding dispense"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A1"
+              ],
+              "vols": [
+                170.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A8"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "partial",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left",
+              "note": "no LiquidHandler.blow_out; use blow_out_air_volume on the preceding dispense"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "kind": "comment",
+          "support": "host",
+          "plr_methods": [],
+          "unsupported": [],
+          "calls": []
+        },
+        {
+          "index": 3,
+          "kind": "transfer",
+          "support": "equivalent",
+          "plr_methods": [
+            "pick_up_tips",
+            "aspirate",
+            "dispense",
+            "discard_tips"
+          ],
+          "unsupported": [],
+          "calls": [
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips:B1"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A2"
+              ],
+              "vols": [
+                50.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A1"
+              ],
+              "vols": [
+                50.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips:C1"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A2"
+              ],
+              "vols": [
+                50.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A2"
+              ],
+              "vols": [
+                50.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips:D1"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A2"
+              ],
+              "vols": [
+                50.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A3"
+              ],
+              "vols": [
+                50.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips:E1"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A2"
+              ],
+              "vols": [
+                50.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A4"
+              ],
+              "vols": [
+                50.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "kind": "transfer",
+          "support": "equivalent",
+          "plr_methods": [
+            "pick_up_tips",
+            "aspirate",
+            "dispense",
+            "discard_tips"
+          ],
+          "unsupported": [],
+          "calls": [
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips:F1"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A3"
+              ],
+              "vols": [
+                50.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A5"
+              ],
+              "vols": [
+                50.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A3"
+              ],
+              "vols": [
+                50.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A6"
+              ],
+              "vols": [
+                50.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A3"
+              ],
+              "vols": [
+                50.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A7"
+              ],
+              "vols": [
+                50.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A3"
+              ],
+              "vols": [
+                50.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A8"
+              ],
+              "vols": [
+                50.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            }
+          ]
+        },
+        {
+          "index": 5,
+          "kind": "mix",
+          "support": "equivalent",
+          "plr_methods": [
+            "pick_up_tips",
+            "aspirate",
+            "dispense",
+            "discard_tips"
+          ],
+          "unsupported": [],
+          "calls": [
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips:G1"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A1"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A1"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A1"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A1"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A1"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A1"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips:H1"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A2"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A2"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A2"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A2"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A2"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A2"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips:A2"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A3"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A3"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A3"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A3"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A3"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A3"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips:B2"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A4"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A4"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A4"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A4"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A4"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A4"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips:C2"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A5"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A5"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A5"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A5"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A5"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A5"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips:D2"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A6"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A6"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A6"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A6"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A6"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A6"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips:E2"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A7"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A7"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A7"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A7"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A7"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A7"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips:F2"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A8"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A8"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A8"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A8"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A8"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A8"
+              ],
+              "vols": [
+                100.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            }
+          ]
+        },
+        {
+          "index": 6,
+          "kind": "delay",
+          "support": "host",
+          "plr_methods": [
+            "asyncio.sleep"
+          ],
+          "unsupported": [],
+          "calls": [
+            {
+              "method": "asyncio.sleep",
+              "support": "host",
+              "note": "host-side wait"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Reservoir to plate mix",
+      "robot_type": "OT-2",
+      "n_steps": 7,
+      "n_calls": 105,
+      "step_support_counts": {
+        "equivalent": 2,
+        "partial": 1,
+        "host": 4,
+        "none": 0
+      },
+      "steps_needing_opentrons_only": 0,
+      "missing_resources": [],
+      "protocol_constructs": {
+        "metadata.apiLevel": "none",
+        "define_liquid / load_liquid": "partial"
+      },
+      "resources": {
+        "plate": {
+          "opentrons": "corning_24_wellplate_3.4ml_flat",
+          "slot": "1",
+          "status": "factory",
+          "pylabrobot": "cor_cos_24_wellplate_3470uL_Fb",
+          "module": "pylabrobot.resources",
+          "note": ""
+        },
+        "reservoir": {
+          "opentrons": "nest_12_reservoir_15ml",
+          "slot": "2",
+          "status": "factory",
+          "pylabrobot": "nest_12_troughplate_15000uL_Vb",
+          "module": "pylabrobot.resources",
+          "note": ""
+        },
+        "tips_300": {
+          "opentrons": "opentrons_96_tiprack_300ul",
+          "slot": "3",
+          "status": "factory",
+          "pylabrobot": "opentrons_96_tiprack_300ul",
+          "module": "pylabrobot.resources",
+          "note": ""
+        },
+        "tips_20": {
+          "opentrons": "opentrons_96_tiprack_20ul",
+          "slot": "4",
+          "status": "factory",
+          "pylabrobot": "opentrons_96_tiprack_20ul",
+          "module": "pylabrobot.resources",
+          "note": ""
+        }
+      },
+      "steps": [
+        {
+          "index": 0,
+          "kind": "comment",
+          "support": "host",
+          "plr_methods": [],
+          "unsupported": [],
+          "calls": []
+        },
+        {
+          "index": 1,
+          "kind": "distribute",
+          "support": "partial",
+          "plr_methods": [
+            "pick_up_tips",
+            "aspirate",
+            "dispense",
+            "discard_tips"
+          ],
+          "unsupported": [],
+          "calls": [
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips_300:A1"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A1"
+              ],
+              "vols": [
+                270.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A1"
+              ],
+              "vols": [
+                250.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "partial",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left",
+              "note": "no LiquidHandler.blow_out; use blow_out_air_volume on the preceding dispense"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A1"
+              ],
+              "vols": [
+                270.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A2"
+              ],
+              "vols": [
+                250.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "partial",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left",
+              "note": "no LiquidHandler.blow_out; use blow_out_air_volume on the preceding dispense"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A1"
+              ],
+              "vols": [
+                270.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A3"
+              ],
+              "vols": [
+                250.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "partial",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left",
+              "note": "no LiquidHandler.blow_out; use blow_out_air_volume on the preceding dispense"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A1"
+              ],
+              "vols": [
+                270.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A4"
+              ],
+              "vols": [
+                250.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "partial",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left",
+              "note": "no LiquidHandler.blow_out; use blow_out_air_volume on the preceding dispense"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A1"
+              ],
+              "vols": [
+                270.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A5"
+              ],
+              "vols": [
+                250.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "partial",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left",
+              "note": "no LiquidHandler.blow_out; use blow_out_air_volume on the preceding dispense"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A1"
+              ],
+              "vols": [
+                270.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A6"
+              ],
+              "vols": [
+                250.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "partial",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left",
+              "note": "no LiquidHandler.blow_out; use blow_out_air_volume on the preceding dispense"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "kind": "comment",
+          "support": "host",
+          "plr_methods": [],
+          "unsupported": [],
+          "calls": []
+        },
+        {
+          "index": 3,
+          "kind": "transfer",
+          "support": "equivalent",
+          "plr_methods": [
+            "pick_up_tips",
+            "aspirate",
+            "dispense",
+            "discard_tips"
+          ],
+          "unsupported": [],
+          "calls": [
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips_20:A1"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "right"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A2"
+              ],
+              "vols": [
+                15.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "right"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A1"
+              ],
+              "vols": [
+                15.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "right"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "right"
+            },
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips_20:B1"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "right"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A2"
+              ],
+              "vols": [
+                15.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "right"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A2"
+              ],
+              "vols": [
+                15.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "right"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "right"
+            },
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips_20:C1"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "right"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A2"
+              ],
+              "vols": [
+                15.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "right"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A3"
+              ],
+              "vols": [
+                15.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "right"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "right"
+            },
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips_20:D1"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "right"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A2"
+              ],
+              "vols": [
+                15.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "right"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A4"
+              ],
+              "vols": [
+                15.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "right"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "right"
+            },
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips_20:E1"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "right"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A2"
+              ],
+              "vols": [
+                15.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "right"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A5"
+              ],
+              "vols": [
+                15.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "right"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "right"
+            },
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips_20:F1"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "right"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "reservoir:A2"
+              ],
+              "vols": [
+                15.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "right"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A6"
+              ],
+              "vols": [
+                15.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "right"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "right"
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "kind": "comment",
+          "support": "host",
+          "plr_methods": [],
+          "unsupported": [],
+          "calls": []
+        },
+        {
+          "index": 5,
+          "kind": "mix",
+          "support": "equivalent",
+          "plr_methods": [
+            "pick_up_tips",
+            "aspirate",
+            "dispense",
+            "discard_tips"
+          ],
+          "unsupported": [],
+          "calls": [
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips_300:B1"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A1"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A1"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A1"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A1"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A1"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A1"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A1"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A1"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips_300:C1"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A2"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A2"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A2"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A2"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A2"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A2"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A2"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A2"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips_300:D1"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A3"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A3"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A3"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A3"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A3"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A3"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A3"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A3"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips_300:E1"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A4"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A4"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A4"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A4"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A4"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A4"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A4"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A4"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips_300:F1"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A5"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A5"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A5"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A5"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A5"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A5"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A5"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A5"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "pick_up_tips",
+              "support": "equivalent",
+              "resources": [
+                "tips_300:G1"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A6"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A6"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A6"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A6"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A6"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A6"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "aspirate",
+              "support": "equivalent",
+              "resources": [
+                "plate:A6"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "dispense",
+              "support": "equivalent",
+              "resources": [
+                "plate:A6"
+              ],
+              "vols": [
+                150.0
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            },
+            {
+              "method": "discard_tips",
+              "support": "equivalent",
+              "resources": [
+                "trash"
+              ],
+              "use_channels": [
+                0
+              ],
+              "mount": "left"
+            }
+          ]
+        },
+        {
+          "index": 6,
+          "kind": "pause",
+          "support": "host",
+          "plr_methods": [
+            "asyncio.sleep"
+          ],
+          "unsupported": [],
+          "calls": [
+            {
+              "method": "asyncio.sleep",
+              "support": "host",
+              "note": "host-side wait"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "public_assays": {
+    "n_assays": 36,
+    "n_steps": 197,
+    "n_robot_steps": 179,
+    "step_support_counts": {
+      "equivalent": 88,
+      "partial": 44,
+      "host": 18,
+      "none": 47
+    },
+    "fraction_steps_opentrons_only": 0.2386,
+    "fraction_robot_steps_opentrons_only": 0.2626,
+    "opentrons_only_steps_by_kind": {
+      "transfer": 47
+    },
+    "unsupported_reasons": {
+      "no LiquidHandler touch_tip in pylabrobot 0.2.2": 47
+    },
+    "assays_with_opentrons_only_steps": [
+      "bead_cleanup_01_1ch",
+      "bead_cleanup_02_1ch",
+      "bead_cleanup_03_8ch",
+      "bead_cleanup_04_8ch",
+      "bead_cleanup_05_8ch",
+      "bead_cleanup_06_1ch",
+      "bradford_bca_01_5std_3unk",
+      "bradford_bca_02_6std_4unk",
+      "bradford_bca_03_7std_4unk",
+      "bradford_bca_04_5std_6unk",
+      "bradford_bca_05_6std_6unk",
+      "bradford_bca_06_8std_4unk",
+      "elisa_01_1ch_2col",
+      "elisa_02_1ch_3col",
+      "elisa_03_8ch_4col",
+      "elisa_04_8ch_6col",
+      "elisa_05_8ch_8col",
+      "elisa_06_8ch_12col",
+      "ngs_libprep_01_3lib_ot2",
+      "ngs_libprep_02_4lib_ot2",
+      "ngs_libprep_03_6lib_ot2",
+      "ngs_libprep_04_8lib_ot2",
+      "ngs_libprep_05_4lib_flex",
+      "ngs_libprep_06_6lib_flex",
+      "pcr_setup_02_6rxn",
+      "pcr_setup_04_8rxn"
+    ],
+    "assays_with_missing_labware": [
+      "bead_cleanup_01_1ch",
+      "bead_cleanup_02_1ch",
+      "bead_cleanup_03_8ch",
+      "bead_cleanup_04_8ch",
+      "bead_cleanup_05_8ch",
+      "bead_cleanup_06_1ch",
+      "ngs_libprep_01_3lib_ot2",
+      "ngs_libprep_02_4lib_ot2",
+      "ngs_libprep_03_6lib_ot2",
+      "ngs_libprep_04_8lib_ot2",
+      "ngs_libprep_05_4lib_flex",
+      "ngs_libprep_06_6lib_flex",
+      "pcr_setup_01_4rxn",
+      "pcr_setup_02_6rxn",
+      "pcr_setup_03_8rxn",
+      "pcr_setup_04_8rxn",
+      "pcr_setup_05_12rxn",
+      "pcr_setup_06_6rxn",
+      "serial_5fold_p20"
+    ],
+    "fraction_assays_missing_labware": 0.5278,
+    "missing_labware_uses": {
+      "nest_96_wellplate_100ul_pcr_full_skirt": 25
+    },
+    "per_assay": {
+      "elisa_01_1ch_2col": {
+        "name": "Sandwich ELISA 1",
+        "robot_type": "OT-2",
+        "n_steps": 7,
+        "n_calls": 52,
+        "step_support_counts": {
+          "equivalent": 2,
+          "partial": 2,
+          "host": 2,
+          "none": 1
+        },
+        "steps_needing_opentrons_only": 1,
+        "missing_resources": [],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "elisa_02_1ch_3col": {
+        "name": "Sandwich ELISA 2",
+        "robot_type": "OT-2",
+        "n_steps": 7,
+        "n_calls": 74,
+        "step_support_counts": {
+          "equivalent": 2,
+          "partial": 2,
+          "host": 2,
+          "none": 1
+        },
+        "steps_needing_opentrons_only": 1,
+        "missing_resources": [],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "elisa_03_8ch_4col": {
+        "name": "Sandwich ELISA 3",
+        "robot_type": "OT-2",
+        "n_steps": 7,
+        "n_calls": 52,
+        "step_support_counts": {
+          "equivalent": 2,
+          "partial": 2,
+          "host": 2,
+          "none": 1
+        },
+        "steps_needing_opentrons_only": 1,
+        "missing_resources": [],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "elisa_04_8ch_6col": {
+        "name": "Sandwich ELISA 4",
+        "robot_type": "OT-2",
+        "n_steps": 7,
+        "n_calls": 76,
+        "step_support_counts": {
+          "equivalent": 2,
+          "partial": 2,
+          "host": 2,
+          "none": 1
+        },
+        "steps_needing_opentrons_only": 1,
+        "missing_resources": [],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "elisa_05_8ch_8col": {
+        "name": "Sandwich ELISA 5",
+        "robot_type": "OT-2",
+        "n_steps": 7,
+        "n_calls": 93,
+        "step_support_counts": {
+          "equivalent": 2,
+          "partial": 2,
+          "host": 2,
+          "none": 1
+        },
+        "steps_needing_opentrons_only": 1,
+        "missing_resources": [],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "elisa_06_8ch_12col": {
+        "name": "Sandwich ELISA 6",
+        "robot_type": "OT-2",
+        "n_steps": 7,
+        "n_calls": 133,
+        "step_support_counts": {
+          "equivalent": 2,
+          "partial": 2,
+          "host": 2,
+          "none": 1
+        },
+        "steps_needing_opentrons_only": 1,
+        "missing_resources": [],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "pcr_setup_01_4rxn": {
+        "name": "qPCR Mastermix & Template Setup 1",
+        "robot_type": "OT-2",
+        "n_steps": 5,
+        "n_calls": 42,
+        "step_support_counts": {
+          "equivalent": 5,
+          "partial": 0,
+          "host": 0,
+          "none": 0
+        },
+        "steps_needing_opentrons_only": 0,
+        "missing_resources": [
+          "pcr_plate"
+        ],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "pcr_setup_02_6rxn": {
+        "name": "qPCR Mastermix & Template Setup 2",
+        "robot_type": "OT-2",
+        "n_steps": 7,
+        "n_calls": 74,
+        "step_support_counts": {
+          "equivalent": 6,
+          "partial": 0,
+          "host": 0,
+          "none": 1
+        },
+        "steps_needing_opentrons_only": 1,
+        "missing_resources": [
+          "pcr_plate"
+        ],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "pcr_setup_03_8rxn": {
+        "name": "qPCR Mastermix & Template Setup 3",
+        "robot_type": "OT-2",
+        "n_steps": 9,
+        "n_calls": 76,
+        "step_support_counts": {
+          "equivalent": 8,
+          "partial": 1,
+          "host": 0,
+          "none": 0
+        },
+        "steps_needing_opentrons_only": 0,
+        "missing_resources": [
+          "pcr_plate"
+        ],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "pcr_setup_04_8rxn": {
+        "name": "qPCR Mastermix & Template Setup 4",
+        "robot_type": "OT-2",
+        "n_steps": 9,
+        "n_calls": 98,
+        "step_support_counts": {
+          "equivalent": 8,
+          "partial": 0,
+          "host": 0,
+          "none": 1
+        },
+        "steps_needing_opentrons_only": 1,
+        "missing_resources": [
+          "pcr_plate"
+        ],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "pcr_setup_05_12rxn": {
+        "name": "qPCR Mastermix & Template Setup 5",
+        "robot_type": "OT-2",
+        "n_steps": 13,
+        "n_calls": 122,
+        "step_support_counts": {
+          "equivalent": 13,
+          "partial": 0,
+          "host": 0,
+          "none": 0
+        },
+        "steps_needing_opentrons_only": 0,
+        "missing_resources": [
+          "pcr_plate"
+        ],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "pcr_setup_06_6rxn": {
+        "name": "qPCR Mastermix & Template Setup 6",
+        "robot_type": "OT-2",
+        "n_steps": 7,
+        "n_calls": 60,
+        "step_support_counts": {
+          "equivalent": 6,
+          "partial": 1,
+          "host": 0,
+          "none": 0
+        },
+        "steps_needing_opentrons_only": 0,
+        "missing_resources": [
+          "pcr_plate"
+        ],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "serial_2fold_row_1ch": {
+        "name": "serial_2fold_row_1ch",
+        "robot_type": "OT-2",
+        "n_steps": 1,
+        "n_calls": 82,
+        "step_support_counts": {
+          "equivalent": 0,
+          "partial": 1,
+          "host": 0,
+          "none": 0
+        },
+        "steps_needing_opentrons_only": 0,
+        "missing_resources": [],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "serial_3fold_col_1ch": {
+        "name": "serial_3fold_col_1ch",
+        "robot_type": "OT-2",
+        "n_steps": 1,
+        "n_calls": 62,
+        "step_support_counts": {
+          "equivalent": 0,
+          "partial": 1,
+          "host": 0,
+          "none": 0
+        },
+        "steps_needing_opentrons_only": 0,
+        "missing_resources": [],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "serial_5fold_p20": {
+        "name": "serial_5fold_p20",
+        "robot_type": "OT-2",
+        "n_steps": 1,
+        "n_calls": 66,
+        "step_support_counts": {
+          "equivalent": 0,
+          "partial": 1,
+          "host": 0,
+          "none": 0
+        },
+        "steps_needing_opentrons_only": 0,
+        "missing_resources": [
+          "plate"
+        ],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "serial_2fold_8channel": {
+        "name": "serial_2fold_8channel",
+        "robot_type": "OT-2",
+        "n_steps": 1,
+        "n_calls": 82,
+        "step_support_counts": {
+          "equivalent": 0,
+          "partial": 1,
+          "host": 0,
+          "none": 0
+        },
+        "steps_needing_opentrons_only": 0,
+        "missing_resources": [],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "serial_10fold_deepwell": {
+        "name": "serial_10fold_deepwell",
+        "robot_type": "OT-2",
+        "n_steps": 1,
+        "n_calls": 66,
+        "step_support_counts": {
+          "equivalent": 0,
+          "partial": 1,
+          "host": 0,
+          "none": 0
+        },
+        "steps_needing_opentrons_only": 0,
+        "missing_resources": [],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "serial_1p5fold_multi_carry": {
+        "name": "serial_1p5fold_multi_carry",
+        "robot_type": "OT-2",
+        "n_steps": 1,
+        "n_calls": 85,
+        "step_support_counts": {
+          "equivalent": 0,
+          "partial": 1,
+          "host": 0,
+          "none": 0
+        },
+        "steps_needing_opentrons_only": 0,
+        "missing_resources": [],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "bead_cleanup_01_1ch": {
+        "name": "SPRI Magnetic Bead Cleanup 1",
+        "robot_type": "OT-2",
+        "n_steps": 7,
+        "n_calls": 83,
+        "step_support_counts": {
+          "equivalent": 2,
+          "partial": 3,
+          "host": 1,
+          "none": 1
+        },
+        "steps_needing_opentrons_only": 1,
+        "missing_resources": [
+          "elution_plate"
+        ],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "bead_cleanup_02_1ch": {
+        "name": "SPRI Magnetic Bead Cleanup 2",
+        "robot_type": "OT-2",
+        "n_steps": 7,
+        "n_calls": 163,
+        "step_support_counts": {
+          "equivalent": 2,
+          "partial": 3,
+          "host": 1,
+          "none": 1
+        },
+        "steps_needing_opentrons_only": 1,
+        "missing_resources": [
+          "elution_plate"
+        ],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "bead_cleanup_03_8ch": {
+        "name": "SPRI Magnetic Bead Cleanup 3",
+        "robot_type": "OT-2",
+        "n_steps": 7,
+        "n_calls": 123,
+        "step_support_counts": {
+          "equivalent": 2,
+          "partial": 3,
+          "host": 1,
+          "none": 1
+        },
+        "steps_needing_opentrons_only": 1,
+        "missing_resources": [
+          "elution_plate"
+        ],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "bead_cleanup_04_8ch": {
+        "name": "SPRI Magnetic Bead Cleanup 4",
+        "robot_type": "OT-2",
+        "n_steps": 7,
+        "n_calls": 163,
+        "step_support_counts": {
+          "equivalent": 2,
+          "partial": 3,
+          "host": 1,
+          "none": 1
+        },
+        "steps_needing_opentrons_only": 1,
+        "missing_resources": [
+          "elution_plate"
+        ],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "bead_cleanup_05_8ch": {
+        "name": "SPRI Magnetic Bead Cleanup 5",
+        "robot_type": "OT-2",
+        "n_steps": 7,
+        "n_calls": 243,
+        "step_support_counts": {
+          "equivalent": 2,
+          "partial": 3,
+          "host": 1,
+          "none": 1
+        },
+        "steps_needing_opentrons_only": 1,
+        "missing_resources": [
+          "elution_plate"
+        ],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "bead_cleanup_06_1ch": {
+        "name": "SPRI Magnetic Bead Cleanup 6",
+        "robot_type": "OT-2",
+        "n_steps": 7,
+        "n_calls": 89,
+        "step_support_counts": {
+          "equivalent": 2,
+          "partial": 3,
+          "host": 1,
+          "none": 1
+        },
+        "steps_needing_opentrons_only": 1,
+        "missing_resources": [
+          "elution_plate"
+        ],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "bradford_bca_01_5std_3unk": {
+        "name": "Bradford Protein Assay 1",
+        "robot_type": "OT-2",
+        "n_steps": 5,
+        "n_calls": 85,
+        "step_support_counts": {
+          "equivalent": 1,
+          "partial": 1,
+          "host": 0,
+          "none": 3
+        },
+        "steps_needing_opentrons_only": 3,
+        "missing_resources": [],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "bradford_bca_02_6std_4unk": {
+        "name": "Bradford Protein Assay 2",
+        "robot_type": "OT-2",
+        "n_steps": 6,
+        "n_calls": 104,
+        "step_support_counts": {
+          "equivalent": 1,
+          "partial": 1,
+          "host": 0,
+          "none": 4
+        },
+        "steps_needing_opentrons_only": 4,
+        "missing_resources": [],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "bradford_bca_03_7std_4unk": {
+        "name": "Bradford Protein Assay 3",
+        "robot_type": "OT-2",
+        "n_steps": 6,
+        "n_calls": 115,
+        "step_support_counts": {
+          "equivalent": 1,
+          "partial": 1,
+          "host": 0,
+          "none": 4
+        },
+        "steps_needing_opentrons_only": 4,
+        "missing_resources": [],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "bradford_bca_04_5std_6unk": {
+        "name": "Bradford Protein Assay 4",
+        "robot_type": "OT-2",
+        "n_steps": 8,
+        "n_calls": 104,
+        "step_support_counts": {
+          "equivalent": 1,
+          "partial": 1,
+          "host": 0,
+          "none": 6
+        },
+        "steps_needing_opentrons_only": 6,
+        "missing_resources": [],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "bradford_bca_05_6std_6unk": {
+        "name": "Bradford Protein Assay 5",
+        "robot_type": "OT-2",
+        "n_steps": 8,
+        "n_calls": 120,
+        "step_support_counts": {
+          "equivalent": 1,
+          "partial": 1,
+          "host": 0,
+          "none": 6
+        },
+        "steps_needing_opentrons_only": 6,
+        "missing_resources": [],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "bradford_bca_06_8std_4unk": {
+        "name": "Bradford Protein Assay 6",
+        "robot_type": "OT-2",
+        "n_steps": 6,
+        "n_calls": 126,
+        "step_support_counts": {
+          "equivalent": 1,
+          "partial": 1,
+          "host": 0,
+          "none": 4
+        },
+        "steps_needing_opentrons_only": 4,
+        "missing_resources": [],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "ngs_libprep_01_3lib_ot2": {
+        "name": "NGS Library Prep & Indexing 1",
+        "robot_type": "OT-2",
+        "n_steps": 3,
+        "n_calls": 68,
+        "step_support_counts": {
+          "equivalent": 2,
+          "partial": 0,
+          "host": 0,
+          "none": 1
+        },
+        "steps_needing_opentrons_only": 1,
+        "missing_resources": [
+          "index_plate",
+          "lib_plate"
+        ],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "ngs_libprep_02_4lib_ot2": {
+        "name": "NGS Library Prep & Indexing 2",
+        "robot_type": "OT-2",
+        "n_steps": 3,
+        "n_calls": 90,
+        "step_support_counts": {
+          "equivalent": 2,
+          "partial": 0,
+          "host": 0,
+          "none": 1
+        },
+        "steps_needing_opentrons_only": 1,
+        "missing_resources": [
+          "index_plate",
+          "lib_plate"
+        ],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "ngs_libprep_03_6lib_ot2": {
+        "name": "NGS Library Prep & Indexing 3",
+        "robot_type": "OT-2",
+        "n_steps": 3,
+        "n_calls": 134,
+        "step_support_counts": {
+          "equivalent": 2,
+          "partial": 0,
+          "host": 0,
+          "none": 1
+        },
+        "steps_needing_opentrons_only": 1,
+        "missing_resources": [
+          "index_plate",
+          "lib_plate"
+        ],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "ngs_libprep_04_8lib_ot2": {
+        "name": "NGS Library Prep & Indexing 4",
+        "robot_type": "OT-2",
+        "n_steps": 3,
+        "n_calls": 178,
+        "step_support_counts": {
+          "equivalent": 2,
+          "partial": 0,
+          "host": 0,
+          "none": 1
+        },
+        "steps_needing_opentrons_only": 1,
+        "missing_resources": [
+          "index_plate",
+          "lib_plate"
+        ],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "ngs_libprep_05_4lib_flex": {
+        "name": "NGS Library Prep & Indexing 5",
+        "robot_type": "Flex",
+        "n_steps": 3,
+        "n_calls": 90,
+        "step_support_counts": {
+          "equivalent": 2,
+          "partial": 0,
+          "host": 0,
+          "none": 1
+        },
+        "steps_needing_opentrons_only": 1,
+        "missing_resources": [
+          "index_plate",
+          "lib_plate"
+        ],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "requirements.robotType: Flex": "partial",
+          "protocol.load_trash_bin": "partial",
+          "define_liquid / load_liquid": "partial"
+        }
+      },
+      "ngs_libprep_06_6lib_flex": {
+        "name": "NGS Library Prep & Indexing 6",
+        "robot_type": "Flex",
+        "n_steps": 3,
+        "n_calls": 134,
+        "step_support_counts": {
+          "equivalent": 2,
+          "partial": 0,
+          "host": 0,
+          "none": 1
+        },
+        "steps_needing_opentrons_only": 1,
+        "missing_resources": [
+          "index_plate",
+          "lib_plate"
+        ],
+        "protocol_constructs": {
+          "metadata.apiLevel": "none",
+          "requirements.robotType: Flex": "partial",
+          "protocol.load_trash_bin": "partial",
+          "define_liquid / load_liquid": "partial"
+        }
+      }
+    }
+  },
+  "opentrons_only_checklist": {
+    "metadata.apiLevel": {
+      "support": "none",
+      "note": "Opentrons API versioning; no PyLabRobot counterpart"
+    },
+    "requirements.robotType: Flex": {
+      "support": "partial",
+      "note": "pick a PyLabRobot deck/backend instead (e.g. an OT-2 or STAR deck); not a protocol field"
+    },
+    "protocol.load_trash_bin": {
+      "support": "partial",
+      "note": "trash is a deck resource (deck.get_trash_area())"
+    },
+    "define_liquid / load_liquid": {
+      "support": "partial",
+      "note": "set initial well volumes through the volume tracker (well.tracker.set_liquids)"
+    },
+    "distribute disposal_volume blow_out to trash": {
+      "support": "partial",
+      "note": "extra aspirate volume plus dispense into the trash area"
+    },
+    "flow_rate overrides (liquid_class)": {
+      "support": "equivalent",
+      "note": "flow_rates= on aspirate/dispense"
+    },
+    "dispense_position: top (well.top())": {
+      "support": "equivalent",
+      "note": "offsets= / liquid_height= on dispense"
+    },
+    "touch_tip": {
+      "support": "none",
+      "note": "no LiquidHandler.touch_tip in pylabrobot 0.2.2"
+    },
+    "pause (operator prompt)": {
+      "support": "host",
+      "note": "host-side input(); no robot command"
+    },
+    "comment": {
+      "support": "host",
+      "note": "host-side log line"
+    }
+  },
+  "kill_bar": {
+    "step_fraction_threshold": 0.3333,
+    "step_kill_triggered": false,
+    "assay_labware_fraction_threshold": 0.25,
+    "stock_factory_flag": true
+  }
+}
