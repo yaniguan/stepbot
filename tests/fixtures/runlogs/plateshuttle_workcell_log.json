@@ -1,0 +1,51 @@
+{
+  "run_id": "plateshuttle_workcell_001",
+  "provenance": {
+    "source_repo": "bioinfo-tsukuba/PlateShuttle",
+    "spdx_license": "MIT",
+    "doi": "10.5281/zenodo.15357369",
+    "source_url": "https://doi.org/10.5281/zenodo.15357369"
+  },
+  "initial_volumes_nl": {
+    "plate_elisa_01": 100000
+  },
+  "well_capacities_nl": {
+    "plate_elisa_01": 360000
+  },
+  "operations": [
+    {
+      "id": "ps-op-01",
+      "timestamp": "2026-05-01T10:00:00.000Z",
+      "device": "PlateShuttle-ArmA",
+      "operation": "transfer_plate",
+      "source_slot": "hotel_slot_1",
+      "dest_slot": "dispenser_stage_1",
+      "plate_id": "plate_elisa_01",
+      "duration_s": 4.25,
+      "status": "succeeded"
+    },
+    {
+      "id": "ps-op-02",
+      "timestamp": "2026-05-01T10:00:04.500Z",
+      "device": "BulkDispenser-1",
+      "operation": "dispense_reagent",
+      "source_slot": "dispenser_stage_1",
+      "dest_slot": "dispenser_stage_1",
+      "plate_id": "plate_elisa_01",
+      "delta_ul": 50.0,
+      "duration_s": 6.10,
+      "status": "succeeded"
+    },
+    {
+      "id": "ps-op-03",
+      "timestamp": "2026-05-01T10:00:10.900Z",
+      "device": "PlateShuttle-ArmA",
+      "operation": "transfer_plate",
+      "source_slot": "dispenser_stage_1",
+      "dest_slot": "reader_tray_1",
+      "plate_id": "plate_elisa_01",
+      "duration_s": 3.80,
+      "status": "succeeded"
+    }
+  ]
+}
