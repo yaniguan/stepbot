@@ -1476,7 +1476,7 @@ def evaluate_liquid_deck_world_model(
     # 1. Dumb Persistence Baseline
     y_mean = float(np.mean(y_tr))
     dumb_mae = float(np.mean(np.abs(y_te - y_mean)))
-    maj_act = int(np.bincount(at_tr).argmax())
+    maj_act = int(np.argmax(np.bincount(at_tr)))
     s_te_n, _ = _l2_normalize_rows(s_te)
     sn_te_n, _ = _l2_normalize_rows(sn_te)
     dumb_cos1 = float(np.mean(np.sum(s_te_n * sn_te_n, axis=-1)))
