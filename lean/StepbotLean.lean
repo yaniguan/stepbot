@@ -780,4 +780,761 @@ def sampleInitExecState : ProtocolExecState :=
 -- 80% glycerol without post-aspirate equilibration pause is rejected
 #guard (checkRheologyLowering { validGlycerolLowering with postAspirateWaitMs := 200 }).isSome == true
 
+/-! ## FuzzyLiquidIR: Lean 4 Liquid-Handling LabDSL, Fuzzy Shear/Pipette-Tolerance IR & Certified Opentrons Lowering (#55) -/
+
+/-- Closed integer interval `[lo, hi]` for exact scaled quantities (`nL` volumes, `s⁻¹` shear rates). -/
+@[ext]
+structure Interval where
+  lo : Int
+  hi : Int
+  deriving DecidableEq, Repr
+
+def Interval.wf (iv : Interval) : Prop := iv.lo ≤ iv.hi
+
+def Interval.mem (x : Int) (iv : Interval) : Prop := iv.lo ≤ x ∧ x ≤ iv.hi
+
+def Interval.subsetB (a b : Interval) : Bool :=
+  decide (b.lo ≤ a.lo ∧ a.hi ≤ b.hi)
+
+def Interval.add (a b : Interval) : Interval :=
+  { lo := a.lo + b.lo, hi := a.hi + b.hi }
+
+def Interval.sub (a b : Interval) : Interval :=
+  { lo := a.lo - b.hi, hi := a.hi - b.lo }
+
+theorem Interval.add_mem_sound {a b : Interval} {x y : Int}
+    (hx : a.mem x) (hy : b.mem y) : (a.add b).mem (x + y) := by
+  simp only [Interval.mem, Interval.add] at *
+  omega
+
+theorem Interval.sub_mem_sound {a b : Interval} {x y : Int}
+    (hx : a.mem x) (hy : b.mem y) : (a.sub b).mem (x - y) := by
+  simp only [Interval.mem, Interval.sub] at *
+  omega
+
+/-- Exact fixed-point trapezoidal fuzzy quantity `⟨suppLo, coreLo, coreHi, suppHi⟩`:
+    - `[coreLo, coreHi]` (`α = 1000` permille) is the canonical `1`-cut core.
+    - `[suppLo, suppHi]` (`α = 0` permille) is the full plausible `0`-cut support. -/
+structure FuzzyVal where
+  suppLo : Int
+  coreLo : Int
+  coreHi : Int
+  suppHi : Int
+  label  : String := "crisp"
+  deriving DecidableEq, Repr
+
+def FuzzyVal.wfB (q : FuzzyVal) : Bool :=
+  decide (q.suppLo ≤ q.coreLo ∧ q.coreLo ≤ q.coreHi ∧ q.coreHi ≤ q.suppHi)
+
+def FuzzyVal.crisp (v : Int) (lbl : String := "crisp") : FuzzyVal :=
+  { suppLo := v, coreLo := v, coreHi := v, suppHi := v, label := lbl }
+
+def FuzzyVal.withTol (v tol : Int) (lbl : String := "tol") : FuzzyVal :=
+  let t := if 0 ≤ tol then tol else 0
+  { suppLo := v - t, coreLo := v, coreHi := v, suppHi := v + t, label := lbl }
+
+def FuzzyVal.coreInterval (q : FuzzyVal) : Interval :=
+  { lo := q.coreLo, hi := q.coreHi }
+
+def FuzzyVal.supportInterval (q : FuzzyVal) : Interval :=
+  { lo := q.suppLo, hi := q.suppHi }
+
+/-- Canonical defuzzification: lower-midpoint `(coreLo + coreHi) / 2` of the `1`-cut core. -/
+def FuzzyVal.defuzzCore (q : FuzzyVal) : Int :=
+  (q.coreLo + q.coreHi) / 2
+
+/-- Outward-rounded conservative integer `α`-cut for `α ∈ [0, 1000]` permille. -/
+def FuzzyVal.alphaCut (q : FuzzyVal) (alphaPermille : Nat) : Interval :=
+  { lo := q.suppLo + ((q.coreLo - q.suppLo) * min (alphaPermille : Int) 1000) / 1000
+    hi := q.suppHi - ((q.suppHi - q.coreHi) * min (alphaPermille : Int) 1000) / 1000 }
+
+theorem FuzzyVal.alphaCut_zero (q : FuzzyVal) :
+    q.alphaCut 0 = q.supportInterval := by
+  have hm0 : min ((0 : Nat) : Int) 1000 = 0 := by decide
+  ext <;> simp only [FuzzyVal.alphaCut, FuzzyVal.supportInterval, hm0,
+                     Int.mul_zero, Int.zero_ediv, Int.add_zero, Int.sub_zero]
+
+theorem FuzzyVal.alphaCut_thousand (q : FuzzyVal) :
+    q.alphaCut 1000 = q.coreInterval := by
+  have h1 : ((q.coreLo - q.suppLo) * 1000) / 1000 = q.coreLo - q.suppLo :=
+    Int.mul_ediv_cancel (q.coreLo - q.suppLo) (by decide)
+  have h2 : ((q.suppHi - q.coreHi) * 1000) / 1000 = q.suppHi - q.coreHi :=
+    Int.mul_ediv_cancel (q.suppHi - q.coreHi) (by decide)
+  have hm : min ((1000 : Nat) : Int) 1000 = 1000 := by decide
+  ext <;> simp only [FuzzyVal.alphaCut, FuzzyVal.coreInterval, hm, h1, h2] <;> omega
+
+/-- Antitone Nesting Theorem of `α`-cuts (`α₁ ≤ α₂ ⟹ [q]_{α₂} ⊆ [q]_{α₁}`). -/
+theorem alphaCut_antitone (q : FuzzyVal) (hwf : q.wfB = true)
+    {a1 a2 : Nat} (hle : a1 ≤ a2) :
+    ∀ x : Int, (q.alphaCut a2).mem x → (q.alphaCut a1).mem x := by
+  simp only [FuzzyVal.wfB, decide_eq_true_eq] at hwf
+  intro x hx
+  simp only [FuzzyVal.alphaCut, Interval.mem] at *
+  have hmle : min (a1 : Int) 1000 ≤ min (a2 : Int) 1000 := by omega
+  have hd1 : 0 ≤ q.coreLo - q.suppLo := by omega
+  have hd2 : 0 ≤ q.suppHi - q.coreHi := by omega
+  have hmul1 : (q.coreLo - q.suppLo) * min (a1 : Int) 1000 ≤
+               (q.coreLo - q.suppLo) * min (a2 : Int) 1000 :=
+    Int.mul_le_mul_of_nonneg_left hmle hd1
+  have hmul2 : (q.suppHi - q.coreHi) * min (a1 : Int) 1000 ≤
+               (q.suppHi - q.coreHi) * min (a2 : Int) 1000 :=
+    Int.mul_le_mul_of_nonneg_left hmle hd2
+  have hdiv1 : ((q.coreLo - q.suppLo) * min (a1 : Int) 1000) / 1000 ≤
+               ((q.coreLo - q.suppLo) * min (a2 : Int) 1000) / 1000 :=
+    Int.ediv_le_ediv (by decide) hmul1
+  have hdiv2 : ((q.suppHi - q.coreHi) * min (a1 : Int) 1000) / 1000 ≤
+               ((q.suppHi - q.coreHi) * min (a2 : Int) 1000) / 1000 :=
+    Int.ediv_le_ediv (by decide) hmul2
+  omega
+
+theorem FuzzyVal.defuzzCore_mem_core (q : FuzzyVal) (hwf : q.wfB = true) :
+    q.coreInterval.mem q.defuzzCore := by
+  simp only [FuzzyVal.wfB, decide_eq_true_eq] at hwf
+  simp only [FuzzyVal.coreInterval, FuzzyVal.defuzzCore, Interval.mem]
+  omega
+
+theorem FuzzyVal.defuzzCore_mem_support (q : FuzzyVal) (hwf : q.wfB = true) :
+    q.supportInterval.mem q.defuzzCore := by
+  have hcore := q.defuzzCore_mem_core hwf
+  rw [← q.alphaCut_thousand] at hcore
+  have h0 := alphaCut_antitone q hwf (a1 := 0) (a2 := 1000) (by decide) q.defuzzCore hcore
+  rwa [q.alphaCut_zero] at h0
+
+/-! ### Wet-lab liquid-handling fuzzy shear & stroke lexicon (`s⁻¹` shear rate and cycle counts) -/
+namespace FuzzyLexicon
+
+def gentlyMix : FuzzyVal :=
+  { suppLo := 40, coreLo := 80, coreHi := 160, suppHi := 240, label := "~gently" }
+
+def mixWell : FuzzyVal :=
+  { suppLo := 180, coreLo := 300, coreHi := 500, suppHi := 750, label := "~mixWell" }
+
+def vigorouslyMix : FuzzyVal :=
+  { suppLo := 800, coreLo := 1200, coreHi := 1800, suppHi := 2500, label := "~vigorously" }
+
+def standardStrokes : FuzzyVal :=
+  { suppLo := 3, coreLo := 5, coreHi := 5, suppHi := 8, label := "~standardStrokes" }
+
+def thoroughStrokes : FuzzyVal :=
+  { suppLo := 5, coreLo := 8, coreHi := 10, suppHi := 12, label := "~thoroughStrokes" }
+
+end FuzzyLexicon
+
+/-- Biological and rheological cargo shear sensitivity classes. -/
+inductive CargoFragility where
+  | robustBuffer
+  | viscousGlycerol
+  | proteinComplex
+  | fragileGenomicOrCell
+  deriving DecidableEq, Repr
+
+/-- Maximum safe pipette shear rate (`s⁻¹`) before macromolecular shearing, cell lysis, or cavitation. -/
+def CargoFragility.maxShear : CargoFragility → Int
+  | .robustBuffer         => 3000
+  | .viscousGlycerol      => 900
+  | .proteinComplex       => 600
+  | .fragileGenomicOrCell => 350
+
+/-- Deck well specification in nanoliters (`1 uL = 1000 nL`). -/
+structure FuzzyLiquidWellSpec where
+  wellId    : Nat
+  name      : String
+  initVolNl : Int
+  deadVolNl : Int
+  capVolNl  : Int
+  fragility : CargoFragility := .robustBuffer
+  deriving DecidableEq, Repr
+
+/-- Abstract `α`-cut well volume envelope state. -/
+structure FuzzyLiquidWellState where
+  volNl     : Interval
+  deadVolNl : Int
+  capVolNl  : Int
+  fragility : CargoFragility
+  deriving DecidableEq, Repr
+
+def initFuzzyLiquidWell (w : FuzzyLiquidWellSpec) : FuzzyLiquidWellState :=
+  { volNl     := { lo := w.initVolNl, hi := w.initVolNl }
+    deadVolNl := w.deadVolNl
+    capVolNl  := w.capVolNl
+    fragility := w.fragility }
+
+/-- L1 fuzzy liquid-handling primitives (`aspirate`, `dispense`, `mix`, `distribute`). -/
+inductive FuzzyPipetteStep where
+  | aspirate (src : Nat) (volNl : FuzzyVal) (pipTolNl : Int := 0)
+             (shearRate : FuzzyVal := FuzzyLexicon.gentlyMix)
+  | dispense (dst : Nat) (volNl : FuzzyVal) (pipTolNl : Int := 0)
+             (shearRate : FuzzyVal := FuzzyLexicon.gentlyMix)
+  | mix (wellId : Nat) (volNl : FuzzyVal) (shearRate : FuzzyVal) (strokes : FuzzyVal)
+  | distribute (src : Nat) (dsts : List Nat) (volNl : FuzzyVal) (dispVolNl : FuzzyVal)
+               (pipTolNl : Int := 0)
+  deriving DecidableEq, Repr
+
+/-- Complete fuzzy liquid-handling program with effective tip-stroke capacity (`nL`). -/
+structure FuzzyLiquidProgram where
+  name        : String
+  effTipCapNl : Int := 300000
+  wells       : List FuzzyLiquidWellSpec
+  steps       : List FuzzyPipetteStep
+  deriving DecidableEq, Repr
+
+/-- Certified deterministic Opentrons commands lowered from verified `FuzzyLiquidIR`. -/
+inductive CertifiedOpentronsCmd where
+  | opAspirate (src : Nat) (volNl : Int) (maxShearSInv : Int)
+  | opDispense (dst : Nat) (volNl : Int) (maxShearSInv : Int)
+  | opMix (wellId : Nat) (volNl : Int) (shearRateSInv : Int) (reps : Int)
+  | opDistribute (src : Nat) (dsts : List Nat) (volNl : Int) (dispVolNl : Int)
+  deriving DecidableEq, Repr
+
+/-- Abstract pipette & deck state threaded during `α`-cut verification. -/
+structure FuzzyPipetteExecState where
+  effTipCapNl : Int
+  tipVolNl    : Interval
+  wells       : List (Nat × FuzzyLiquidWellState)
+  deriving DecidableEq, Repr
+
+def lookupFuzzyWell (st : List (Nat × FuzzyLiquidWellState)) (wid : Nat) :
+    Option FuzzyLiquidWellState :=
+  (st.find? (fun p => p.1 == wid)).map Prod.snd
+
+def updateFuzzyWell (st : List (Nat × FuzzyLiquidWellState)) (wid : Nat)
+    (ws : FuzzyLiquidWellState) : List (Nat × FuzzyLiquidWellState) :=
+  st.map (fun p => if p.1 == wid then (wid, ws) else p)
+
+private theorem ceilDiv_antitone_right (n : Nat) {b1 b2 : Nat}
+    (hb1 : 0 < b1) (hle : b1 ≤ b2) :
+    ceilDiv n b2 ≤ ceilDiv n b1 := by
+  unfold ceilDiv
+  have hb2 : 0 < b2 := by omega
+  by_cases hn : n = 0
+  · subst hn
+    have h1 : (0 + b2 - 1) / b2 = 0 := Nat.div_eq_of_lt (by omega)
+    have h2 : (0 + b1 - 1) / b1 = 0 := Nat.div_eq_of_lt (by omega)
+    omega
+  · have hrem := Nat.lt_div_mul_add hb1 (a := n + b1 - 1)
+    have hq1_ge_n : n ≤ ((n + b1 - 1) / b1) * b1 := by omega
+    have hq1_mul : ((n + b1 - 1) / b1) * b1 ≤ ((n + b1 - 1) / b1) * b2 :=
+      Nat.mul_le_mul_left ((n + b1 - 1) / b1) hle
+    have hlt_mul : n + b2 - 1 < (((n + b1 - 1) / b1) + 1) * b2 := by
+      rw [Nat.succ_mul]
+      omega
+    have hdiv_lt : (n + b2 - 1) / b2 < ((n + b1 - 1) / b1) + 1 :=
+      (Nat.div_lt_iff_lt_mul hb2).mpr hlt_mul
+    omega
+
+private theorem distributeBatchSize_antitone {effMax v1 v2 d1 d2 : Nat}
+    (hv1 : 0 < v1) (hv : v1 ≤ v2) (hd : d1 ≤ d2) :
+    distributeBatchSize effMax v2 d2 ≤ distributeBatchSize effMax v1 d1 := by
+  unfold distributeBatchSize
+  have hsub : effMax - d2 ≤ effMax - d1 := by omega
+  have hdiv1 : (effMax - d2) / v2 ≤ (effMax - d2) / v1 :=
+    Nat.div_le_div_left hv hv1
+  have hdiv2 : (effMax - d2) / v1 ≤ (effMax - d1) / v1 :=
+    Nat.div_le_div_right hsub
+  omega
+
+theorem distributeChunks_mono_vol_disp (effMax : Nat) {v1 v2 d1 d2 : Nat} (nDst : Nat)
+    (hv1 : 0 < v1) (hv : v1 ≤ v2) (hd : d1 ≤ d2) :
+    distributeChunks effMax v1 d1 nDst ≤ distributeChunks effMax v2 d2 nDst := by
+  unfold distributeChunks
+  split
+  · exact Nat.le_refl 0
+  · exact ceilDiv_antitone_right nDst
+      (distributeBatchSize_pos effMax v2 d2)
+      (distributeBatchSize_antitone hv1 hv hd)
+
+/-- Evaluate worst-case `α`-cut source reservoir depletion for multi-dispense `distribute`. -/
+def evalFuzzyDistributeSource (alphaPermille : Nat) (effTipCapNl : Int)
+    (wsSrc : FuzzyLiquidWellState) (src nDst : Nat)
+    (volNl dispVolNl : FuzzyVal) (pipTolNl : Int) :
+    Except String FuzzyLiquidWellState :=
+  if !volNl.wfB || !dispVolNl.wfB then
+    .error s!"malformed fuzzy trapezoid on distribute(src={src})"
+  else if nDst == 0 then
+    .error s!"distribute(src={src}) requires at least one destination well"
+  else
+    let tol := max 0 pipTolNl
+    let vIv := volNl.alphaCut alphaPermille
+    let dIv := dispVolNl.alphaCut alphaPermille
+    let effVol : Interval := { lo := vIv.lo - tol, hi := vIv.hi + tol }
+    if effVol.lo ≤ 0 then
+      .error s!"non-positive distribute lower volume {effVol.lo} nL on well {src} ({volNl.label})"
+    else if dIv.lo < 0 then
+      .error s!"negative distribute disposal reserve {dIv.lo} nL on well {src} ({dispVolNl.label})"
+    else if effVol.hi + dIv.hi > effTipCapNl then
+      .error s!"distribute stroke + disposal ({effVol.hi + dIv.hi} nL) exceeds tip cap {effTipCapNl} nL"
+    else
+      let maxChunks := distributeChunks effTipCapNl.toNat effVol.hi.toNat dIv.hi.toNat nDst
+      let minTotalAsp : Int := (nDst : Int) * effVol.lo + dIv.lo
+      let maxTotalAsp : Int := (nDst : Int) * effVol.hi + (maxChunks : Int) * dIv.hi
+      let aspIv : Interval := { lo := minTotalAsp, hi := maxTotalAsp }
+      let newSrcVol := wsSrc.volNl.sub aspIv
+      if newSrcVol.lo < wsSrc.deadVolNl then
+        .error s!"distribute dead-volume underflow on well {src} at α={alphaPermille}‰: min remaining {newSrcVol.lo} nL < deadVol {wsSrc.deadVolNl} nL"
+      else
+        .ok { wsSrc with volNl := newSrcVol }
+
+/-- Apply per-destination `α`-cut volume addition across `dsts` for `distribute`. -/
+def applyDistributeDests (alphaPermille : Nat) (effVol : Interval) (src : Nat)
+    (wells : List (Nat × FuzzyLiquidWellState)) :
+    List Nat → Except String (List (Nat × FuzzyLiquidWellState))
+  | [] => .ok wells
+  | dst :: rest =>
+    if dst == src then
+      .error s!"distribute self-target well {dst} is disallowed"
+    else
+      match lookupFuzzyWell wells dst with
+      | none => .error s!"undeclared distribute destination well {dst}"
+      | some wsDst =>
+        let newDstVol := wsDst.volNl.add effVol
+        if newDstVol.hi > wsDst.capVolNl then
+          .error s!"distribute overflow on well {dst} at α={alphaPermille}‰: max {newDstVol.hi} nL > cap {wsDst.capVolNl} nL"
+        else
+          let wells' := updateFuzzyWell wells dst { wsDst with volNl := newDstVol }
+          applyDistributeDests alphaPermille effVol src wells' rest
+
+/-- Pure `mix` validator checking shear ceiling, stroke count, tip cap, and well liquid level. -/
+def evalFuzzyMix (alphaPermille : Nat) (effTipCapNl : Int)
+    (ws : FuzzyLiquidWellState) (wid : Nat)
+    (volNl shearRate strokes : FuzzyVal) : Except String Unit :=
+  if !volNl.wfB || !shearRate.wfB || !strokes.wfB then
+    .error s!"malformed fuzzy trapezoid on mix(well={wid})"
+  else
+    let volIv := volNl.alphaCut alphaPermille
+    let shearIv := shearRate.alphaCut alphaPermille
+    let strokeIv := strokes.alphaCut alphaPermille
+    if shearIv.hi > ws.fragility.maxShear then
+      .error s!"shear damage on well {wid} at α={alphaPermille}‰ ({shearRate.label}): max shear {shearIv.hi} s⁻¹ > cargo limit {ws.fragility.maxShear} s⁻¹"
+    else if volIv.lo ≤ 0 || volIv.hi > effTipCapNl then
+      .error s!"mix volume {volIv.lo}..{volIv.hi} nL out of tip range (0, {effTipCapNl}] on well {wid}"
+    else if volIv.hi > ws.volNl.lo then
+      .error s!"mix volume {volIv.hi} nL exceeds minimum well liquid {ws.volNl.lo} nL on well {wid}"
+    else if strokeIv.lo < 3 then
+      .error s!"insufficient mix homogenization strokes {strokeIv.lo} < 3 on well {wid} ({strokes.label})"
+    else
+      .ok ()
+
+/-- Single-step `α`-cut abstract interpreter for `FuzzyPipetteStep`. -/
+def stepFuzzyLiquidAtAlpha (alphaPermille : Nat) (st : FuzzyPipetteExecState)
+    (step : FuzzyPipetteStep) : Except String FuzzyPipetteExecState := do
+  match step with
+  | .aspirate src volNl pipTolNl shearRate =>
+    if !volNl.wfB || !shearRate.wfB then
+      throw s!"malformed fuzzy trapezoid on aspirate(well={src})"
+    let some wsSrc := lookupFuzzyWell st.wells src | throw s!"undeclared source well {src}"
+    let tol := max 0 pipTolNl
+    let baseIv := volNl.alphaCut alphaPermille
+    let effIv : Interval := { lo := baseIv.lo - tol, hi := baseIv.hi + tol }
+    let shearIv := shearRate.alphaCut alphaPermille
+    if effIv.lo ≤ 0 then
+      throw s!"non-positive aspirate lower bound {effIv.lo} nL on well {src}"
+    if shearIv.hi > wsSrc.fragility.maxShear then
+      throw s!"aspirate shear {shearIv.hi} s⁻¹ exceeds cargo limit {wsSrc.fragility.maxShear} s⁻¹ on well {src}"
+    let nextTip := st.tipVolNl.add effIv
+    if nextTip.hi > st.effTipCapNl then
+      throw s!"tip capacity overflow on aspirate(well={src}): max tip {nextTip.hi} nL > cap {st.effTipCapNl} nL"
+    let nextSrcVol := wsSrc.volNl.sub effIv
+    if nextSrcVol.lo < wsSrc.deadVolNl then
+      throw s!"source dead-volume underflow on aspirate(well={src}) at α={alphaPermille}‰: min {nextSrcVol.lo} nL < deadVol {wsSrc.deadVolNl} nL"
+    pure { st with tipVolNl := nextTip,
+                   wells := updateFuzzyWell st.wells src { wsSrc with volNl := nextSrcVol } }
+
+  | .dispense dst volNl pipTolNl shearRate =>
+    if !volNl.wfB || !shearRate.wfB then
+      throw s!"malformed fuzzy trapezoid on dispense(well={dst})"
+    let some wsDst := lookupFuzzyWell st.wells dst | throw s!"undeclared dest well {dst}"
+    let tol := max 0 pipTolNl
+    let baseIv := volNl.alphaCut alphaPermille
+    let effIv : Interval := { lo := baseIv.lo - tol, hi := baseIv.hi + tol }
+    let shearIv := shearRate.alphaCut alphaPermille
+    if effIv.lo ≤ 0 then
+      throw s!"non-positive dispense lower bound {effIv.lo} nL on well {dst}"
+    if shearIv.hi > wsDst.fragility.maxShear then
+      throw s!"dispense shear {shearIv.hi} s⁻¹ exceeds cargo limit {wsDst.fragility.maxShear} s⁻¹ on well {dst}"
+    if effIv.lo > st.tipVolNl.lo then
+      throw s!"tip volume underflow on dispense(well={dst}): min dispense {effIv.lo} nL > min mounted tip liquid {st.tipVolNl.lo} nL"
+    let nextDstVol := wsDst.volNl.add effIv
+    if nextDstVol.hi > wsDst.capVolNl then
+      throw s!"dest capacity overflow on dispense(well={dst}) at α={alphaPermille}‰: max {nextDstVol.hi} nL > cap {wsDst.capVolNl} nL"
+    let rawTip := st.tipVolNl.sub effIv
+    let clampedTip : Interval := { lo := max 0 rawTip.lo, hi := max 0 rawTip.hi }
+    pure { st with tipVolNl := clampedTip,
+                   wells := updateFuzzyWell st.wells dst { wsDst with volNl := nextDstVol } }
+
+  | .mix wid volNl shearRate strokes =>
+    let some ws := lookupFuzzyWell st.wells wid | throw s!"undeclared well {wid}"
+    evalFuzzyMix alphaPermille st.effTipCapNl ws wid volNl shearRate strokes
+    pure st
+
+  | .distribute src dsts volNl dispVolNl pipTolNl =>
+    if st.tipVolNl.hi > 0 then
+      throw s!"distribute(src={src}) requires an empty tip before multi-aspirate (current max tip {st.tipVolNl.hi} nL)"
+    let some wsSrc := lookupFuzzyWell st.wells src | throw s!"undeclared source well {src}"
+    let wsSrc' ← evalFuzzyDistributeSource alphaPermille st.effTipCapNl wsSrc src dsts.length volNl dispVolNl pipTolNl
+    let tol := max 0 pipTolNl
+    let vIv := volNl.alphaCut alphaPermille
+    let effVol : Interval := { lo := vIv.lo - tol, hi := vIv.hi + tol }
+    let wells1 := updateFuzzyWell st.wells src wsSrc'
+    let wells2 ← applyDistributeDests alphaPermille effVol src wells1 dsts
+    pure { st with wells := wells2 }
+
+/-- Run an entire `FuzzyLiquidProgram` at confidence level `alphaPermille ∈ [0, 1000]`. -/
+def runFuzzyLiquidAtAlpha (alphaPermille : Nat) (prog : FuzzyLiquidProgram) :
+    Except String FuzzyPipetteExecState := do
+  if prog.effTipCapNl ≤ 0 then
+    throw s!"invalid tip capacity {prog.effTipCapNl} nL"
+  for w in prog.wells do
+    if !(0 ≤ w.deadVolNl && w.deadVolNl ≤ w.initVolNl && w.initVolNl ≤ w.capVolNl) then
+      throw s!"invalid initial well bounds on {w.name}"
+  let initSt : FuzzyPipetteExecState :=
+    { effTipCapNl := prog.effTipCapNl
+      tipVolNl    := { lo := 0, hi := 0 }
+      wells       := prog.wells.map (fun w => (w.wellId, initFuzzyLiquidWell w)) }
+  prog.steps.foldlM (stepFuzzyLiquidAtAlpha alphaPermille) initSt
+
+/-! ### Dual Possibility (`Π`) / Necessity (`N`) Verification, Core Auto-Narrowing & Certified Lowering -/
+
+inductive FuzzyLiquidVerdict where
+  | necessarilySafe (cmds : List CertifiedOpentronsCmd)
+  | coreSafeNeedsNarrowing (tailHazard : String) (narrowedCmds : List CertifiedOpentronsCmd)
+  | necessarilyUnsafe (reason : String)
+  deriving DecidableEq, Repr
+
+def clampFuzzyValToCore (q : FuzzyVal) : FuzzyVal :=
+  { suppLo := q.coreLo, coreLo := q.coreLo, coreHi := q.coreHi, suppHi := q.coreHi,
+    label := q.label ++ "[core]" }
+
+def narrowPipetteStepToCore : FuzzyPipetteStep → FuzzyPipetteStep
+  | .aspirate src v tol sh =>
+      .aspirate src (clampFuzzyValToCore v) tol (clampFuzzyValToCore sh)
+  | .dispense dst v tol sh =>
+      .dispense dst (clampFuzzyValToCore v) tol (clampFuzzyValToCore sh)
+  | .mix wid v sh st =>
+      .mix wid (clampFuzzyValToCore v) (clampFuzzyValToCore sh) (clampFuzzyValToCore st)
+  | .distribute src dsts v d tol =>
+      .distribute src dsts (clampFuzzyValToCore v) (clampFuzzyValToCore d) tol
+
+def narrowLiquidProgramToCore (prog : FuzzyLiquidProgram) : FuzzyLiquidProgram :=
+  { prog with name  := prog.name ++ " [Core-Narrowed]",
+              steps := prog.steps.map narrowPipetteStepToCore }
+
+def lowerPipetteStepToOpentrons : FuzzyPipetteStep → CertifiedOpentronsCmd
+  | .aspirate src v _ sh        => .opAspirate src v.defuzzCore sh.suppHi
+  | .dispense dst v _ sh        => .opDispense dst v.defuzzCore sh.suppHi
+  | .mix wid v sh st            => .opMix wid v.defuzzCore sh.defuzzCore st.defuzzCore
+  | .distribute src dsts v d _  => .opDistribute src dsts v.defuzzCore d.defuzzCore
+
+def lowerFuzzyLiquidProgram (prog : FuzzyLiquidProgram) : List CertifiedOpentronsCmd :=
+  prog.steps.map lowerPipetteStepToOpentrons
+
+def compileFuzzyLiquidIR (prog : FuzzyLiquidProgram) : FuzzyLiquidVerdict :=
+  match runFuzzyLiquidAtAlpha 0 prog with
+  | .ok _ =>
+      .necessarilySafe (lowerFuzzyLiquidProgram prog)
+  | .error supportErr =>
+      let narrowed := narrowLiquidProgramToCore prog
+      match runFuzzyLiquidAtAlpha 0 narrowed with
+      | .ok _ => .coreSafeNeedsNarrowing supportErr (lowerFuzzyLiquidProgram narrowed)
+      | .error coreErr => .necessarilyUnsafe coreErr
+
+/-! ### Machine-Checked Soundness Theorems for `FuzzyLiquidIR` -/
+
+/-- Multi-Dispense `distribute` Disposal Reserve Soundness under `α`-Cut & Pipette Tolerances:
+    For ANY concrete nominal per-well volume `vNom ∈ [volNl]_α`, concrete pipette error
+    `|deltaPip| ≤ pipTolNl`, and concrete per-chunk disposal reserve `dAct ∈ [dispVolNl]_α`,
+    if `evalFuzzyDistributeSource` succeeds, then the exact Opentrons multi-chunk aspirated
+    total `distributeTotalAspirated` never underflows `wsSrc.deadVolNl` and stays enclosed
+    inside the post-step abstract source interval `wsSrc'.volNl`! -/
+theorem fuzzy_distribute_reserve_sound
+    (alpha : Nat) (effTipCapNl : Int)
+    (wsSrc wsSrc' : FuzzyLiquidWellState) (src nDst : Nat)
+    (volNl dispVolNl : FuzzyVal) (pipTolNl : Int)
+    (_hcapPos : 0 < effTipCapNl)
+    (hpipNonneg : 0 ≤ pipTolNl)
+    (hok : evalFuzzyDistributeSource alpha effTipCapNl wsSrc src nDst volNl dispVolNl pipTolNl = .ok wsSrc')
+    {srcConcrete vNom deltaPip dAct : Int}
+    (hsrc : wsSrc.volNl.mem srcConcrete)
+    (hv : (volNl.alphaCut alpha).mem vNom)
+    (hdelta : -pipTolNl ≤ deltaPip ∧ deltaPip ≤ pipTolNl)
+    (hd : (dispVolNl.alphaCut alpha).mem dAct) :
+    let vActNat := (vNom + deltaPip).toNat
+    let dActNat := dAct.toNat
+    let totalAsp := (distributeTotalAspirated effTipCapNl.toNat vActNat dActNat nDst : Int)
+    wsSrc.deadVolNl ≤ srcConcrete - totalAsp ∧
+    wsSrc'.volNl.mem (srcConcrete - totalAsp) ∧
+    (vNom + deltaPip) + dAct ≤ effTipCapNl := by
+  unfold evalFuzzyDistributeSource at hok
+  dsimp only [] at hok
+  split at hok
+  · contradiction
+  · split at hok
+    · contradiction
+    · split at hok
+      · contradiction
+      · split at hok
+        · contradiction
+        · split at hok
+          · contradiction
+          · split at hok
+            · contradiction
+            · rename_i hwf hne hpos hdneg hfit hdead
+              injection hok with hws
+              subst hws
+              simp only [Interval.mem, Interval.sub] at *
+              have htol : max 0 pipTolNl = pipTolNl := by omega
+              rw [htol] at hpos hfit hdead ⊢
+              have hnDstPos : 0 < nDst := by
+                cases nDst with
+                | zero => simp at hne
+                | succ k => omega
+              have hvActPos : 0 < vNom + deltaPip := by omega
+              have hdActNonneg : 0 ≤ dAct := by omega
+              have hvHiPos : 0 < (volNl.alphaCut alpha).hi + pipTolNl := by omega
+              have hdHiNonneg : 0 ≤ (dispVolNl.alphaCut alpha).hi := by omega
+              have hvNatPos : 0 < (vNom + deltaPip).toNat := by omega
+              have hvNatLe : (vNom + deltaPip).toNat ≤ ((volNl.alphaCut alpha).hi + pipTolNl).toNat := by omega
+              have hdNatLe : dAct.toNat ≤ (dispVolNl.alphaCut alpha).hi.toNat := by omega
+              have hchunksLe :
+                  distributeChunks effTipCapNl.toNat (vNom + deltaPip).toNat dAct.toNat nDst ≤
+                  distributeChunks effTipCapNl.toNat ((volNl.alphaCut alpha).hi + pipTolNl).toNat
+                    (dispVolNl.alphaCut alpha).hi.toNat nDst :=
+                distributeChunks_mono_vol_disp effTipCapNl.toNat nDst hvNatPos hvNatLe hdNatLe
+              have htotGe :
+                  nDst * (vNom + deltaPip).toNat + dAct.toNat ≤
+                  distributeTotalAspirated effTipCapNl.toNat (vNom + deltaPip).toNat dAct.toNat nDst :=
+                single_reserve_le_distributeTotalAspirated effTipCapNl.toNat
+                  (vNom + deltaPip).toNat dAct.toNat nDst hnDstPos
+              have htotLeNat :
+                  distributeTotalAspirated effTipCapNl.toNat (vNom + deltaPip).toNat dAct.toNat nDst ≤
+                  nDst * ((volNl.alphaCut alpha).hi + pipTolNl).toNat +
+                  distributeChunks effTipCapNl.toNat ((volNl.alphaCut alpha).hi + pipTolNl).toNat
+                    (dispVolNl.alphaCut alpha).hi.toNat nDst *
+                    (dispVolNl.alphaCut alpha).hi.toNat := by
+                unfold distributeTotalAspirated
+                have hm1 : nDst * (vNom + deltaPip).toNat ≤
+                           nDst * ((volNl.alphaCut alpha).hi + pipTolNl).toNat :=
+                  Nat.mul_le_mul_left nDst hvNatLe
+                have hm2 : distributeChunks effTipCapNl.toNat (vNom + deltaPip).toNat dAct.toNat nDst * dAct.toNat ≤
+                           distributeChunks effTipCapNl.toNat ((volNl.alphaCut alpha).hi + pipTolNl).toNat
+                             (dispVolNl.alphaCut alpha).hi.toNat nDst *
+                             (dispVolNl.alphaCut alpha).hi.toNat :=
+                  Nat.mul_le_mul hchunksLe hdNatLe
+                omega
+              have hcastLo :
+                  (nDst : Int) * ((volNl.alphaCut alpha).lo - pipTolNl) + (dispVolNl.alphaCut alpha).lo ≤
+                  ((nDst * (vNom + deltaPip).toNat + dAct.toNat : Nat) : Int) := by
+                have hvEq : ((vNom + deltaPip).toNat : Int) = vNom + deltaPip :=
+                  Int.toNat_of_nonneg (by omega)
+                have hdEq : (dAct.toNat : Int) = dAct := Int.toNat_of_nonneg hdActNonneg
+                rw [Int.natCast_add, Int.natCast_mul, hvEq, hdEq]
+                have hmulLo : (nDst : Int) * ((volNl.alphaCut alpha).lo - pipTolNl) ≤
+                              (nDst : Int) * (vNom + deltaPip) :=
+                  Int.mul_le_mul_of_nonneg_left (by omega) (by omega)
+                omega
+              have hcastHi :
+                  ((nDst * ((volNl.alphaCut alpha).hi + pipTolNl).toNat +
+                    distributeChunks effTipCapNl.toNat ((volNl.alphaCut alpha).hi + pipTolNl).toNat
+                      (dispVolNl.alphaCut alpha).hi.toNat nDst *
+                      (dispVolNl.alphaCut alpha).hi.toNat : Nat) : Int) =
+                  (nDst : Int) * ((volNl.alphaCut alpha).hi + pipTolNl) +
+                  (distributeChunks effTipCapNl.toNat ((volNl.alphaCut alpha).hi + pipTolNl).toNat
+                    (dispVolNl.alphaCut alpha).hi.toNat nDst : Int) *
+                    (dispVolNl.alphaCut alpha).hi := by
+                have hvHiEq : (((volNl.alphaCut alpha).hi + pipTolNl).toNat : Int) =
+                              (volNl.alphaCut alpha).hi + pipTolNl :=
+                  Int.toNat_of_nonneg (by omega)
+                have hdHiEq : ((dispVolNl.alphaCut alpha).hi.toNat : Int) =
+                              (dispVolNl.alphaCut alpha).hi :=
+                  Int.toNat_of_nonneg hdHiNonneg
+                rw [Int.natCast_add, Int.natCast_mul, Int.natCast_mul, hvHiEq, hdHiEq]
+              have htotGeInt :
+                  ((nDst * (vNom + deltaPip).toNat + dAct.toNat : Nat) : Int) ≤
+                  (distributeTotalAspirated effTipCapNl.toNat (vNom + deltaPip).toNat dAct.toNat nDst : Int) :=
+                Int.ofNat_le.mpr htotGe
+              have htotLeInt :
+                  (distributeTotalAspirated effTipCapNl.toNat (vNom + deltaPip).toNat dAct.toNat nDst : Int) ≤
+                  (nDst : Int) * ((volNl.alphaCut alpha).hi + pipTolNl) +
+                  (distributeChunks effTipCapNl.toNat ((volNl.alphaCut alpha).hi + pipTolNl).toNat
+                    (dispVolNl.alphaCut alpha).hi.toNat nDst : Int) *
+                    (dispVolNl.alphaCut alpha).hi := by
+                rw [← hcastHi]
+                exact Int.ofNat_le.mpr htotLeNat
+              omega
+
+/-- Fragile Cargo Shear-Damage Denial Theorem:
+    Whenever a `mix` operation applies an `α`-cut upper shear rate exceeding the well cargo's
+    `maxShear` ceiling (e.g., `~vigorously` on `fragileGenomicOrCell`), `evalFuzzyMix` and
+    `stepFuzzyLiquidAtAlpha` unconditionally reject the step. -/
+theorem fragile_shear_denied
+    (alpha : Nat) (st : FuzzyPipetteExecState)
+    (wid : Nat) (ws : FuzzyLiquidWellState)
+    (volNl shearRate strokes : FuzzyVal)
+    (hlookup : lookupFuzzyWell st.wells wid = some ws)
+    (hshear : ws.fragility.maxShear < (shearRate.alphaCut alpha).hi) :
+    (stepFuzzyLiquidAtAlpha alpha st (.mix wid volNl shearRate strokes)).isOk = false := by
+  unfold stepFuzzyLiquidAtAlpha
+  simp only [hlookup, Bind.bind, Except.bind]
+  cases hmix : evalFuzzyMix alpha st.effTipCapNl ws wid volNl shearRate strokes with
+  | error _ => rfl
+  | ok _ =>
+    unfold evalFuzzyMix at hmix
+    have hcond : (shearRate.alphaCut alpha).hi > ws.fragility.maxShear := hshear
+    simp only [hcond, ↓reduceIte] at hmix
+    split at hmix <;> contradiction
+
+/-- Certified Narrowing & Lowering Soundness Theorem:
+    1. If `compileFuzzyLiquidIR` returns `.necessarilySafe cmds`, the unnarrowed `0`-cut support
+       abstract interpreter succeeded and `cmds = lowerFuzzyLiquidProgram prog`.
+    2. If `compileFuzzyLiquidIR` returns `.coreSafeNeedsNarrowing err cmds`, the core-narrowed
+       program provably passes `0`-cut support verification (`N(Safe) = 1` on the narrowed
+       envelope!) and `cmds = lowerFuzzyLiquidProgram (narrowLiquidProgramToCore prog)`. -/
+theorem narrowed_liquid_ir_sound (prog : FuzzyLiquidProgram) :
+    (∀ cmds, compileFuzzyLiquidIR prog = .necessarilySafe cmds →
+      (∃ stEnd, runFuzzyLiquidAtAlpha 0 prog = .ok stEnd) ∧
+      cmds = lowerFuzzyLiquidProgram prog) ∧
+    (∀ err cmds, compileFuzzyLiquidIR prog = .coreSafeNeedsNarrowing err cmds →
+      (∃ stEnd, runFuzzyLiquidAtAlpha 0 (narrowLiquidProgramToCore prog) = .ok stEnd) ∧
+      cmds = lowerFuzzyLiquidProgram (narrowLiquidProgramToCore prog)) := by
+  constructor
+  · intro cmds hok
+    unfold compileFuzzyLiquidIR at hok
+    cases hrun : runFuzzyLiquidAtAlpha 0 prog with
+    | ok stEnd =>
+      rw [hrun] at hok
+      injection hok with hcmds
+      exact ⟨⟨stEnd, rfl⟩, hcmds.symm⟩
+    | error e =>
+      rw [hrun] at hok
+      dsimp only [] at hok
+      cases hnar : runFuzzyLiquidAtAlpha 0 (narrowLiquidProgramToCore prog) <;>
+        (rw [hnar] at hok; contradiction)
+  · intro err cmds hnarOk
+    unfold compileFuzzyLiquidIR at hnarOk
+    cases hrun : runFuzzyLiquidAtAlpha 0 prog with
+    | ok stEnd =>
+      rw [hrun] at hnarOk
+      contradiction
+    | error e =>
+      rw [hrun] at hnarOk
+      dsimp only [] at hnarOk
+      cases hnar : runFuzzyLiquidAtAlpha 0 (narrowLiquidProgramToCore prog) with
+      | ok stNar =>
+        rw [hnar] at hnarOk
+        injection hnarOk with _ hcmds
+        exact ⟨⟨stNar, rfl⟩, hcmds.symm⟩
+      | error e2 =>
+        rw [hnar] at hnarOk
+        contradiction
+
+/-! ### Embedded Lean 4 `stepbot_protocol` DSL (`declare_syntax_cat` + `macro_rules`) -/
+
+declare_syntax_cat sb_fqty
+syntax "crisp(" term ")"                                   : sb_fqty
+syntax "tol(" term:max "+-" term:max ")"                   : sb_fqty
+syntax "trap(" term "," term "," term "," term ";" str ")" : sb_fqty
+syntax "~" ident                                           : sb_fqty
+
+syntax "sbfqty%" sb_fqty : term
+
+macro_rules
+  | `(sbfqty% crisp($e))      => `(FuzzyVal.crisp $e)
+  | `(sbfqty% tol($v +- $t))  => `(FuzzyVal.withTol $v $t)
+  | `(sbfqty% trap($a, $b, $c, $d; $lbl)) =>
+      `({ suppLo := $a, coreLo := $b, coreHi := $c, suppHi := $d, label := $lbl : FuzzyVal })
+  | `(sbfqty% ~gently)          => `(FuzzyLexicon.gentlyMix)
+  | `(sbfqty% ~mixWell)         => `(FuzzyLexicon.mixWell)
+  | `(sbfqty% ~vigorously)      => `(FuzzyLexicon.vigorouslyMix)
+  | `(sbfqty% ~standardStrokes) => `(FuzzyLexicon.standardStrokes)
+  | `(sbfqty% ~thoroughStrokes) => `(FuzzyLexicon.thoroughStrokes)
+
+declare_syntax_cat sb_fstep
+syntax "aspirate_well" term:max "vol" sb_fqty "pipTol" term:max "shear" sb_fqty : sb_fstep
+syntax "dispense_well" term:max "vol" sb_fqty "pipTol" term:max "shear" sb_fqty : sb_fstep
+syntax "mix_well" term:max "vol" sb_fqty "shear" sb_fqty "strokes" sb_fqty : sb_fstep
+syntax "distribute_well" term:max "to" "[" term,* "]" "vol" sb_fqty "disposal" sb_fqty "pipTol" term:max : sb_fstep
+
+syntax "sbfstep%" sb_fstep : term
+
+macro_rules
+  | `(sbfstep% aspirate_well $s vol $v:sb_fqty pipTol $tol shear $sh:sb_fqty) =>
+      `(FuzzyPipetteStep.aspirate $s (sbfqty% $v) $tol (sbfqty% $sh))
+  | `(sbfstep% dispense_well $d vol $v:sb_fqty pipTol $tol shear $sh:sb_fqty) =>
+      `(FuzzyPipetteStep.dispense $d (sbfqty% $v) $tol (sbfqty% $sh))
+  | `(sbfstep% mix_well $w vol $v:sb_fqty shear $sh:sb_fqty strokes $st:sb_fqty) =>
+      `(FuzzyPipetteStep.mix $w (sbfqty% $v) (sbfqty% $sh) (sbfqty% $st))
+  | `(sbfstep% distribute_well $s to [ $[$ds],* ] vol $v:sb_fqty disposal $disp:sb_fqty pipTol $tol) =>
+      `(FuzzyPipetteStep.distribute $s [ $[$ds],* ] (sbfqty% $v) (sbfqty% $disp) $tol)
+
+macro "stepbot_protocol " nm:str " tip_cap " cap:term:max
+      " with_wells " "[" ws:term,* "]"
+      " do_pipette " "[" ss:sb_fstep,* "]" : term =>
+  `({ name := $nm, effTipCapNl := $cap,
+      wells := [ $[$ws],* ],
+      steps := [ $[sbfstep% $ss],* ] : FuzzyLiquidProgram })
+
+/-! ### `FuzzyLiquidIR` Compile-Time `#guard` Witnesses -/
+
+def sampleSafeCellPlating : FuzzyLiquidProgram :=
+  stepbot_protocol "Safe_Gentle_Cell_Plating" tip_cap 300000
+    with_wells [
+      { wellId := 0, name := "cell_suspension_src", initVolNl := 1200000, deadVolNl := 150000,
+        capVolNl := 2000000, fragility := .fragileGenomicOrCell },
+      { wellId := 1, name := "assay_A1", initVolNl := 50000, deadVolNl := 10000,
+        capVolNl := 360000, fragility := .fragileGenomicOrCell },
+      { wellId := 2, name := "assay_A2", initVolNl := 50000, deadVolNl := 10000,
+        capVolNl := 360000, fragility := .fragileGenomicOrCell },
+      { wellId := 3, name := "assay_A3", initVolNl := 50000, deadVolNl := 10000,
+        capVolNl := 360000, fragility := .fragileGenomicOrCell }
+    ]
+    do_pipette [
+      distribute_well 0 to [1, 2, 3] vol tol(100000 +- 2000) disposal crisp(20000) pipTol 1500,
+      aspirate_well 0 vol crisp(80000) pipTol 1000 shear ~gently,
+      dispense_well 1 vol crisp(75000) pipTol 1000 shear ~gently,
+      mix_well 1 vol crisp(100000) shear ~gently strokes ~standardStrokes
+    ]
+
+/-- `Π = 1, N < 1` witness: wide disposal reserve `trap(10000, 15000, 20000, 80000)` is core-safe
+    (3 * 101.5 uL + 2 * 20 uL = 344.5 uL <= 380 uL usable source),
+    but its `0`-cut upper tail (80 uL disposal -> 3 chunks * 80 uL = 240 uL disposal -> 544.5 uL > 380 uL)
+    underflows dead volume and triggers automatic `1`-cut core narrowing! -/
+def sampleTailUnderflowDistribute : FuzzyLiquidProgram :=
+  stepbot_protocol "Tail_Disposal_Underflow_Needs_Narrowing" tip_cap 300000
+    with_wells [
+      { wellId := 0, name := "reagent_trough", initVolNl := 500000, deadVolNl := 120000,
+        capVolNl := 1500000 },
+      { wellId := 1, name := "dst_A1", initVolNl := 0, deadVolNl := 0, capVolNl := 360000 },
+      { wellId := 2, name := "dst_A2", initVolNl := 0, deadVolNl := 0, capVolNl := 360000 },
+      { wellId := 3, name := "dst_A3", initVolNl := 0, deadVolNl := 0, capVolNl := 360000 }
+    ]
+    do_pipette [
+      distribute_well 0 to [1, 2, 3] vol crisp(100000)
+        disposal trap(10000, 15000, 20000, 80000; "generous_blowout_reserve") pipTol 1500
+    ]
+
+def sampleVigorousFragileShear : FuzzyLiquidProgram :=
+  stepbot_protocol "Vigorous_Genomic_Shear_Fault" tip_cap 300000
+    with_wells [
+      { wellId := 0, name := "genomic_dna_well", initVolNl := 200000, deadVolNl := 20000,
+        capVolNl := 360000, fragility := .fragileGenomicOrCell }
+    ]
+    do_pipette [
+      mix_well 0 vol crisp(100000) shear ~vigorously strokes ~standardStrokes
+    ]
+
+#guard match compileFuzzyLiquidIR sampleSafeCellPlating with
+  | .necessarilySafe cmds => cmds.length == 4
+  | _ => false
+
+#guard match compileFuzzyLiquidIR sampleTailUnderflowDistribute with
+  | .coreSafeNeedsNarrowing _ cmds =>
+      cmds == [.opDistribute 0 [1, 2, 3] 100000 17500]
+  | _ => false
+
+#guard match compileFuzzyLiquidIR sampleVigorousFragileShear with
+  | .necessarilyUnsafe _ => true
+  | _ => false
+
+#guard ((FuzzyLexicon.gentlyMix.alphaCut 1000).subsetB (FuzzyLexicon.gentlyMix.alphaCut 500)) == true
+#guard ((FuzzyLexicon.gentlyMix.alphaCut 500).subsetB (FuzzyLexicon.gentlyMix.alphaCut 0)) == true
+
 end StepbotLean
