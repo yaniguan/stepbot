@@ -13,6 +13,12 @@ through four verifiers:
   * ``mock_on_raw_python``  -- ``stepbot check --mock`` on the *unchecked* emitted Python only
   * ``raw_simulate``        -- plain ``opentrons.simulate`` on the *unchecked* emitted Python
 
+With ``--expect`` (default ``dest full``) every mutant also carries an environment-owned
+final-state expectation derived by simulating the *clean* base protocol
+(`stepbot.expect.derive_expectation`). Mutation operators never see or edit it. Each mode adds
+one verifier column, ``stepbot_check_mock+expect_<mode>``: the ``stepbot compile`` gate with
+the differential final-state check, followed by ``stepbot check --mock``.
+
 "Unchecked emitted Python" is the Opentrons script that stepbot's code generator produces when
 its compile-time safety checks (well-volume conservation, reagent lineage, tip-rack capacity,
 tip-rack compatibility, finiteness) are switched off, i.e. the script an author or a generator
@@ -25,6 +31,7 @@ negative set for the NL-to-YAML draft loop (``stepbot.draft``).
 Usage::
 
     python benchmarks/seeded_faults.py --seed 48 --output benchmarks/seeded_faults_report.json
+    python benchmarks/seeded_faults.py --expect none    # the four original verifiers only
 """
 
 from __future__ import annotations
@@ -78,12 +85,27 @@ from stepbot.catalog import (  # noqa: E402
     is_tip_rack_compatible,
 )
 from stepbot.compiler import load_protocol_data  # noqa: E402
+from stepbot.expect import (  # noqa: E402
+    EXPECT_MODES,
+    FinalStateExpectation,
+    expectation_from_spec,
+    reference_sha256,
+)
 from stepbot.wells import resolve_well_refs  # noqa: E402
 
 DEFAULT_SEED = 48
 DEFAULT_SIM_TIMEOUT_S = 60.0
 EXAMPLE_FILES = ("dilution_series.yaml", "plate_fill.yaml", "reservoir_mix.yaml")
-VERIFIERS = ("stepbot_check_mock", "stepbot_check_sim", "mock_on_raw_python", "raw_simulate")
+BASE_VERIFIERS = ("stepbot_check_mock", "stepbot_check_sim", "mock_on_raw_python", "raw_simulate")
+DEFAULT_EXPECT_MODES = ("dest", "full")
+
+
+def expect_verifier(mode: str) -> str:
+    """Report column name of the mock gate with a `mode` final-state expectation."""
+    return f"stepbot_check_mock+expect_{mode}"
+
+
+VERIFIERS = BASE_VERIFIERS + tuple(expect_verifier(m) for m in DEFAULT_EXPECT_MODES)
 FAULT_CLASSES = ("volume", "lineage", "tip", "non_finite", "wrong_target")
 _LIQUID_STEP_KINDS = ("transfer", "distribute")
 
@@ -527,6 +549,8 @@ class Mutant:
     sha256: str
     equivalent: bool = False
     meta: dict[str, Any] = field(default_factory=dict)
+    # Environment-owned expectations derived from the *clean* base protocol, keyed by mode.
+    expect: dict[str, FinalStateExpectation] = field(default_factory=dict)
 
 
 def _protocol_yaml(proto: dict[str, Any]) -> str:
@@ -553,6 +577,15 @@ def _rng(seed: int, protocol_id: str, operator: str) -> random.Random:
     return random.Random(int(digest[:16], 16))
 
 
+def clean_expectations(
+    proto: dict[str, Any], spec: ProtocolSpec | None = None
+) -> dict[str, FinalStateExpectation]:
+    """Expected final states (every mode) from simulating the clean reference protocol."""
+    spec = spec if spec is not None else parse_and_validate(proto)
+    ref_sha = reference_sha256(proto)
+    return {m: expectation_from_spec(spec, mode=m, ref_sha256=ref_sha) for m in EXPECT_MODES}
+
+
 def build_mutants(
     *,
     seed: int = DEFAULT_SEED,
@@ -568,6 +601,7 @@ def build_mutants(
         spec = parse_and_validate(proto)
         clean_python = compile_protocol(proto)
         clean_sig = _signature(clean_python)
+        expectations = clean_expectations(proto, spec)
         ctx = MutationContext(protocol_id, proto, spec, clean_python)
         for name in selected:
             fault_class, fn = OPERATORS[name]
@@ -596,9 +630,32 @@ def build_mutants(
                     raw_python=raw_python,
                     sha256=hashlib.sha256(proto_yaml.encode("utf-8")).hexdigest(),
                     equivalent=equivalent,
+                    expect=expectations,
                 )
             )
     return mutants
+
+
+def equivalent_rewrites(proto: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Valid alternative protocols that should reach the clean protocol's final state.
+
+    These probe false denies of the final-state check on protocols that are *not* the
+    reference itself: a fresh tip for every transfer, distribute and mix
+    (``new_tip_always``), and dispensing from the top of the well wherever no
+    ``mix_after`` is set (``dispense_top``).
+    """
+    out: dict[str, dict[str, Any]] = {}
+    always = copy.deepcopy(proto)
+    for _pos, kind, params in _steps(always):
+        if kind in (*_LIQUID_STEP_KINDS, "mix"):
+            params["new_tip"] = "always"
+    out["new_tip_always"] = always
+    top = copy.deepcopy(proto)
+    for _pos, kind, params in _steps(top):
+        if kind in _LIQUID_STEP_KINDS and not params.get("mix_after"):
+            params["dispense_position"] = "top"
+    out["dispense_top"] = top
+    return {name: p for name, p in out.items() if p != proto}
 
 
 # --------------------------------------------------------------------------------------------
@@ -618,6 +675,8 @@ class Verdict:
 def classify_reason(reason: str) -> str:
     """Bucket a deny message into a fault class (best effort, keyword based)."""
     low = reason.lower()
+    if "expected final state" in low:
+        return "final_state"
     if "finite" in low or "nan" in low or "inf" in low:
         return "non_finite"
     if "contamination" in low or "species" in low:
@@ -705,10 +764,16 @@ def _check_verdict(python_src: str, use_mock: bool) -> Verdict:
     return Verdict(False, f"check_{res.backend}")
 
 
-def stepbot_verdict(proto: dict[str, Any], *, use_mock: bool, timeout_s: float = 0.0) -> Verdict:
-    """`stepbot compile` followed by `stepbot check` (mock or simulator)."""
+def stepbot_verdict(
+    proto: dict[str, Any],
+    *,
+    use_mock: bool,
+    timeout_s: float = 0.0,
+    expect: FinalStateExpectation | None = None,
+) -> Verdict:
+    """`stepbot compile` (optionally with a final-state expectation) then `stepbot check`."""
     try:
-        python_src = compile_protocol(proto)
+        python_src = compile_protocol(proto, expect=expect)
     except ValidationError as exc:
         return Verdict(True, "compile", str(exc)[:400])
     if use_mock:
@@ -722,14 +787,17 @@ def evaluate_protocol(
     ot_simulate: Any | None,
     *,
     sim_timeout_s: float = DEFAULT_SIM_TIMEOUT_S,
+    expect: dict[str, FinalStateExpectation] | None = None,
 ) -> dict[str, Verdict]:
-    """Run all four verifiers on one (possibly mutated) protocol."""
+    """Run the four base verifiers plus one expectation-gated verifier per `expect` mode."""
     verdicts = {
         "stepbot_check_mock": stepbot_verdict(proto, use_mock=True),
         "stepbot_check_sim": stepbot_verdict(proto, use_mock=False, timeout_s=sim_timeout_s)
         if ot_simulate is not None
         else Verdict(None, "unavailable"),
     }
+    for mode, expectation in (expect or {}).items():
+        verdicts[expect_verifier(mode)] = stepbot_verdict(proto, use_mock=True, expect=expectation)
     if raw_python is None:
         verdicts["mock_on_raw_python"] = Verdict(None, "not_emittable")
         verdicts["raw_simulate"] = Verdict(None, "not_emittable")
@@ -764,8 +832,10 @@ def run_benchmark(
     protocol_ids: list[str] | None = None,
     require_opentrons: bool = False,
     sim_timeout_s: float = DEFAULT_SIM_TIMEOUT_S,
+    expect_modes: tuple[str, ...] = DEFAULT_EXPECT_MODES,
 ) -> dict[str, Any]:
     """Build the seeded mutant set, run all verifiers, and return the detection report."""
+    verifiers = BASE_VERIFIERS + tuple(expect_verifier(m) for m in expect_modes)
     ot_simulate = _load_simulate()
     if ot_simulate is None and require_opentrons:
         raise RuntimeError("opentrons package is required for --require-opentrons")
@@ -784,11 +854,22 @@ def run_benchmark(
 
     # False-positive check on the unmutated protocols.
     clean_records = []
-    clean_fp = {v: 0 for v in VERIFIERS}
-    clean_eval = {v: 0 for v in VERIFIERS}
+    clean_fp = {v: 0 for v in verifiers}
+    clean_eval = {v: 0 for v in verifiers}
+    gated = ("stepbot_check_mock", *(expect_verifier(m) for m in expect_modes))
+    rewrite_fp: dict[str, dict[str, Any]] = {}
+    expect_size: dict[str, dict[str, int]] = {}
     for pid, proto in base:
+        all_expect = clean_expectations(proto)
+        expectations = {m: all_expect[m] for m in expect_modes}
+        n_steps = len(proto.get("steps", []))
+        expect_size[pid] = {"n_steps": n_steps, **{m: len(e.wells) for m, e in expectations.items()}}
         verdicts = evaluate_protocol(
-            proto, compile_protocol(proto), ot_simulate, sim_timeout_s=sim_timeout_s
+            proto,
+            compile_protocol(proto),
+            ot_simulate,
+            sim_timeout_s=sim_timeout_s,
+            expect=expectations,
         )
         for v, verdict in verdicts.items():
             if verdict.detected is not None:
@@ -797,6 +878,19 @@ def run_benchmark(
         clean_records.append(
             {"protocol_id": pid, "denied_by": [v for v, d in verdicts.items() if d.detected]}
         )
+        for rw_name, rw_proto in equivalent_rewrites(proto).items():
+            rw = rewrite_fp.setdefault(
+                rw_name,
+                {"generated": 0, "rejected_without_expect": 0, **{v: 0 for v in gated[1:]}},
+            )
+            rw["generated"] += 1
+            if stepbot_verdict(rw_proto, use_mock=True).detected:
+                rw["rejected_without_expect"] += 1
+                continue
+            for mode, expectation in expectations.items():
+                rw[expect_verifier(mode)] += int(
+                    bool(stepbot_verdict(rw_proto, use_mock=True, expect=expectation).detected)
+                )
     public_ids = {pid for pid, _ in base if not pid.startswith("example_")}
 
     mutants = build_mutants(seed=seed, operators=operators, protocol_ids=protocol_ids)
@@ -805,7 +899,11 @@ def run_benchmark(
     by_class: dict[str, dict[str, Any]] = {}
     for m in mutants:
         verdicts = evaluate_protocol(
-            m.protocol, m.raw_python, ot_simulate, sim_timeout_s=sim_timeout_s
+            m.protocol,
+            m.raw_python,
+            ot_simulate,
+            sim_timeout_s=sim_timeout_s,
+            expect={mode: m.expect[mode] for mode in expect_modes},
         )
         records.append(
             {
@@ -815,6 +913,7 @@ def run_benchmark(
                 "description": m.description,
                 "sha256": m.sha256,
                 "equivalent": m.equivalent,
+                "expect_sha256": {mode: m.expect[mode].sha256() for mode in expect_modes},
                 "verdicts": {
                     v: {
                         "detected": d.detected,
@@ -834,7 +933,7 @@ def run_benchmark(
                 {
                     **({"fault_class": m.fault_class} if table is matrix else {}),
                     "n": 0,
-                    **{v: {"detected": 0, "evaluated": 0, "timeouts": 0} for v in VERIFIERS},
+                    **{v: {"detected": 0, "evaluated": 0, "timeouts": 0} for v in verifiers},
                     "stepbot_only": 0,
                     "raw_simulate_only": 0,
                 },
@@ -855,7 +954,7 @@ def run_benchmark(
 
     for table in (matrix, by_class):
         for row in table.values():
-            for v in VERIFIERS:
+            for v in verifiers:
                 row[v]["recall"] = _rate(row[v]["detected"], row[v]["evaluated"])
 
     n_effective = sum(1 for m in mutants if not m.equivalent)
@@ -865,9 +964,9 @@ def run_benchmark(
             "evaluated": sum(r[v]["evaluated"] for r in matrix.values()),
             "timeouts": sum(r[v]["timeouts"] for r in matrix.values()),
         }
-        for v in VERIFIERS
+        for v in verifiers
     }
-    for v in VERIFIERS:
+    for v in verifiers:
         totals[v]["recall"] = _rate(totals[v]["detected"], totals[v]["evaluated"])
     stepbot_only = sum(r["stepbot_only"] for r in matrix.values())
     raw_only = sum(r["raw_simulate_only"] for r in matrix.values())
@@ -890,11 +989,37 @@ def run_benchmark(
         "n_equivalent_filtered": len(mutants) - n_effective,
         "n_effective_mutants": n_effective,
         "clean_false_positives": {
-            v: {"denied": clean_fp[v], "evaluated": clean_eval[v]} for v in VERIFIERS
+            v: {"denied": clean_fp[v], "evaluated": clean_eval[v]} for v in verifiers
         },
         "clean_public_assay_false_denies": {
             v: sum(1 for r in clean_records if r["protocol_id"] in public_ids and v in r["denied_by"])
-            for v in VERIFIERS
+            for v in verifiers
+        },
+        "expect_modes": list(expect_modes),
+        "equivalent_rewrite_false_denies": {
+            "note": (
+                "valid rewrites of the clean protocols (see equivalent_rewrites); counts under "
+                "each expect column are denials among rewrites that stepbot_check_mock accepts"
+            ),
+            **{
+                name: {**row, "evaluated": row["generated"] - row["rejected_without_expect"]}
+                for name, row in rewrite_fp.items()
+            },
+        },
+        "expect_size": {
+            "note": (
+                "wells listed in each clean protocol's derived expectation vs. its steps; "
+                "the expectation is derived by simulation, not written by hand"
+            ),
+            "public_assays_expect_longer_than_steps": {
+                m: sum(
+                    1
+                    for pid, row in expect_size.items()
+                    if pid in public_ids and row[m] > row["n_steps"]
+                )
+                for m in expect_modes
+            },
+            "per_protocol": expect_size,
         },
         "matrix": matrix,
         "by_fault_class": by_class,
@@ -920,6 +1045,7 @@ def export_mutants(mutants: list[Mutant], path: Path) -> None:
             "sha256": m.sha256,
             "equivalent": m.equivalent,
             "protocol_yaml": m.protocol_yaml,
+            "expect": {mode: e.to_dict() for mode, e in m.expect.items()},
         }
         for m in mutants
     ]
@@ -929,10 +1055,14 @@ def export_mutants(mutants: list[Mutant], path: Path) -> None:
 
 def format_matrix(report: dict[str, Any]) -> str:
     """Render the per-operator detection matrix as a Markdown table."""
+    modes = list(report.get("expect_modes", []))
+    verifiers = BASE_VERIFIERS + tuple(expect_verifier(m) for m in modes)
     header = (
         "| Operator | Class | Mutants | stepbot check --mock | stepbot check (simulate) "
-        "| mock on raw Python | raw opentrons.simulate | stepbot-only |\n"
-        "|---|---|---:|---:|---:|---:|---:|---:|\n"
+        "| mock on raw Python | raw opentrons.simulate | "
+        + "".join(f"--mock + expect {m} | " for m in modes)
+        + "stepbot-only |\n"
+        + "|---|---|---:|" + "---:|" * (len(verifiers) + 1) + "\n"
     )
 
     def cell(row: dict[str, Any], v: str) -> str:
@@ -942,7 +1072,7 @@ def format_matrix(report: dict[str, Any]) -> str:
 
     lines = [
         f"| `{op}` | {row['fault_class']} | {row['n']} | "
-        + " | ".join(cell(row, v) for v in VERIFIERS)
+        + " | ".join(cell(row, v) for v in verifiers)
         + f" | {row['stepbot_only']} |"
         for op, row in report["matrix"].items()
     ]
@@ -960,6 +1090,16 @@ def main(argv: list[str] | None = None) -> int:
         default=DEFAULT_SIM_TIMEOUT_S,
         help="Seconds per simulator call before it is recorded as a timeout (0 = no limit).",
     )
+    parser.add_argument(
+        "--expect",
+        nargs="+",
+        default=list(DEFAULT_EXPECT_MODES),
+        choices=("none", *EXPECT_MODES),
+        help=(
+            "Final-state expectation modes to add as verifier columns (derived from the clean "
+            "protocol): dest = destination wells, full = every well; none = no extra columns."
+        ),
+    )
     parser.add_argument("--output", type=Path, default=None, help="Write the JSON report here.")
     parser.add_argument(
         "--export-mutants", type=Path, default=None, help="Write the seeded mutant set as JSON."
@@ -971,6 +1111,7 @@ def main(argv: list[str] | None = None) -> int:
         operators=args.operators,
         require_opentrons=args.require_opentrons,
         sim_timeout_s=args.sim_timeout,
+        expect_modes=tuple(m for m in args.expect if m != "none"),
     )
     if args.output is not None:
         args.output.parent.mkdir(parents=True, exist_ok=True)

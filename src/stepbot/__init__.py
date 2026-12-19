@@ -27,6 +27,13 @@ from stepbot.compiler import (
     load_protocol_data,
     parse_and_validate,
 )
+from stepbot.expect import (
+    FinalStateExpectation,
+    check_final_state,
+    derive_expectation,
+    diff_final_state,
+    load_expectation,
+)
 from stepbot.fuzzy_lean_ir import (
     CARGO_MAX_SHEAR_S_INV,
     FUZZY_LIQUID_LEXICON,
@@ -99,6 +106,7 @@ __all__ = [
     "CheckResult",
     "CompiledMcpBundle",
     "DryRunAuditTransport",
+    "FinalStateExpectation",
     "FuzzyLiquidCompileResult",
     "FuzzyLiquidProgram",
     "FuzzyLiquidWellSpec",
@@ -121,6 +129,7 @@ __all__ = [
     "StepbotMcpExecutor",
     "ValidationError",
     "build_protocol_manifest",
+    "check_final_state",
     "check_protocol",
     "check_protocol_source",
     "check_protocols_batch",
@@ -131,10 +140,13 @@ __all__ = [
     "compile_with_mcp_envelope",
     "compute_envelope_hmac",
     "compute_protocol_sha256",
+    "derive_expectation",
+    "diff_final_state",
     "emit_stepbot_lean_module",
     "expand_for_volume_constraints",
     "flat_transfer_strokes",
     "from_twinstep",
+    "load_expectation",
     "load_mcp_state",
     "load_protocol_data",
     "lower_fuzzy_liquid_program",

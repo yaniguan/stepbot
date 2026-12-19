@@ -1,0 +1,354 @@
+{
+  "suite_size": 20,
+  "seed": 48,
+  "max_rounds": 5,
+  "simulate_available": false,
+  "simulate_gate": false,
+  "expect_mode": "full",
+  "note": "stub_* arms are deterministic stubs that test the loop and gates, not a model",
+  "arms": {
+    "stub_oracle": {
+      "n_prompts": 20,
+      "pass": 20,
+      "pass_rate": 1.0,
+      "trace_match": 20,
+      "trace_match_rate": 1.0,
+      "mean_rounds_passing": 1.0,
+      "passes_simulate_fails_stepbot": 0,
+      "rows": [
+        {
+          "prompt_id": "example_dilution_series",
+          "ok": true,
+          "rounds": 1,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "check_mock"
+        },
+        {
+          "prompt_id": "example_plate_fill",
+          "ok": true,
+          "rounds": 1,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "check_mock"
+        },
+        {
+          "prompt_id": "example_reservoir_mix",
+          "ok": true,
+          "rounds": 1,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "check_mock"
+        },
+        {
+          "prompt_id": "elisa_01_1ch_2col",
+          "ok": true,
+          "rounds": 1,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "check_mock"
+        },
+        {
+          "prompt_id": "elisa_03_8ch_4col",
+          "ok": true,
+          "rounds": 1,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "check_mock"
+        },
+        {
+          "prompt_id": "elisa_05_8ch_8col",
+          "ok": true,
+          "rounds": 1,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "check_mock"
+        },
+        {
+          "prompt_id": "pcr_setup_01_4rxn",
+          "ok": true,
+          "rounds": 1,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "check_mock"
+        },
+        {
+          "prompt_id": "pcr_setup_03_8rxn",
+          "ok": true,
+          "rounds": 1,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "check_mock"
+        },
+        {
+          "prompt_id": "pcr_setup_05_12rxn",
+          "ok": true,
+          "rounds": 1,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "check_mock"
+        },
+        {
+          "prompt_id": "serial_2fold_row_1ch",
+          "ok": true,
+          "rounds": 1,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "check_mock"
+        },
+        {
+          "prompt_id": "serial_5fold_p20",
+          "ok": true,
+          "rounds": 1,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "check_mock"
+        },
+        {
+          "prompt_id": "serial_10fold_deepwell",
+          "ok": true,
+          "rounds": 1,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "check_mock"
+        },
+        {
+          "prompt_id": "bead_cleanup_01_1ch",
+          "ok": true,
+          "rounds": 1,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "check_mock"
+        },
+        {
+          "prompt_id": "bead_cleanup_03_8ch",
+          "ok": true,
+          "rounds": 1,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "check_mock"
+        },
+        {
+          "prompt_id": "bead_cleanup_05_8ch",
+          "ok": true,
+          "rounds": 1,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "check_mock"
+        },
+        {
+          "prompt_id": "bradford_bca_01_5std_3unk",
+          "ok": true,
+          "rounds": 1,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "check_mock"
+        },
+        {
+          "prompt_id": "bradford_bca_03_7std_4unk",
+          "ok": true,
+          "rounds": 1,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "check_mock"
+        },
+        {
+          "prompt_id": "bradford_bca_05_6std_6unk",
+          "ok": true,
+          "rounds": 1,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "check_mock"
+        },
+        {
+          "prompt_id": "ngs_libprep_01_3lib_ot2",
+          "ok": true,
+          "rounds": 1,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "check_mock"
+        },
+        {
+          "prompt_id": "ngs_libprep_03_6lib_ot2",
+          "ok": true,
+          "rounds": 1,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "check_mock"
+        }
+      ]
+    },
+    "stub_fault_then_repair": {
+      "n_prompts": 20,
+      "pass": 20,
+      "pass_rate": 1.0,
+      "trace_match": 20,
+      "trace_match_rate": 1.0,
+      "mean_rounds_passing": 2.0,
+      "passes_simulate_fails_stepbot": 0,
+      "rows": [
+        {
+          "prompt_id": "example_dilution_series",
+          "ok": true,
+          "rounds": 2,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "compile"
+        },
+        {
+          "prompt_id": "example_plate_fill",
+          "ok": true,
+          "rounds": 2,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "compile"
+        },
+        {
+          "prompt_id": "example_reservoir_mix",
+          "ok": true,
+          "rounds": 2,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "compile"
+        },
+        {
+          "prompt_id": "elisa_01_1ch_2col",
+          "ok": true,
+          "rounds": 2,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "compile"
+        },
+        {
+          "prompt_id": "elisa_03_8ch_4col",
+          "ok": true,
+          "rounds": 2,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "compile"
+        },
+        {
+          "prompt_id": "elisa_05_8ch_8col",
+          "ok": true,
+          "rounds": 2,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "compile"
+        },
+        {
+          "prompt_id": "pcr_setup_01_4rxn",
+          "ok": true,
+          "rounds": 2,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "compile"
+        },
+        {
+          "prompt_id": "pcr_setup_03_8rxn",
+          "ok": true,
+          "rounds": 2,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "compile"
+        },
+        {
+          "prompt_id": "pcr_setup_05_12rxn",
+          "ok": true,
+          "rounds": 2,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "compile"
+        },
+        {
+          "prompt_id": "serial_2fold_row_1ch",
+          "ok": true,
+          "rounds": 2,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "compile"
+        },
+        {
+          "prompt_id": "serial_5fold_p20",
+          "ok": true,
+          "rounds": 2,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "compile"
+        },
+        {
+          "prompt_id": "serial_10fold_deepwell",
+          "ok": true,
+          "rounds": 2,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "compile"
+        },
+        {
+          "prompt_id": "bead_cleanup_01_1ch",
+          "ok": true,
+          "rounds": 2,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "compile"
+        },
+        {
+          "prompt_id": "bead_cleanup_03_8ch",
+          "ok": true,
+          "rounds": 2,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "compile"
+        },
+        {
+          "prompt_id": "bead_cleanup_05_8ch",
+          "ok": true,
+          "rounds": 2,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "compile"
+        },
+        {
+          "prompt_id": "bradford_bca_01_5std_3unk",
+          "ok": true,
+          "rounds": 2,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "compile"
+        },
+        {
+          "prompt_id": "bradford_bca_03_7std_4unk",
+          "ok": true,
+          "rounds": 2,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "compile"
+        },
+        {
+          "prompt_id": "bradford_bca_05_6std_6unk",
+          "ok": true,
+          "rounds": 2,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "compile"
+        },
+        {
+          "prompt_id": "ngs_libprep_01_3lib_ot2",
+          "ok": true,
+          "rounds": 2,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "compile"
+        },
+        {
+          "prompt_id": "ngs_libprep_03_6lib_ot2",
+          "ok": true,
+          "rounds": 2,
+          "trace_match": true,
+          "passes_simulate_fails_stepbot": null,
+          "first_round_stage": "compile"
+        }
+      ]
+    }
+  },
+  "elapsed_seconds": 1.44
+}
