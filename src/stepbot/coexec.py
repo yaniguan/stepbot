@@ -262,15 +262,24 @@ def render_text(result: CoexecResult) -> str:
 
 
 def _units(ops: list[Op]) -> list[list[Op]]:
-    """Coupled units: a tight delay is glued to the active block that follows it."""
+    """Coupled units: a tight delay is glued to both the preceding and following active blocks."""
     units: list[list[Op]] = []
     i = 0
     while i < len(ops):
         op = ops[i]
-        if op.pad_class == "tight_window" and i + 1 < len(ops) and ops[i + 1].kind == "active":
-            ops[i + 1].pad_class = "tight_window"
-            units.append([op, ops[i + 1]])
-            i += 2
+        if op.pad_class == "tight_window" and op.kind == "hold":
+            if units and units[-1][-1].kind == "active":
+                unit = units[-1]
+            else:
+                unit = []
+                units.append(unit)
+            unit.append(op)
+            if i + 1 < len(ops) and ops[i + 1].kind == "active":
+                ops[i + 1].pad_class = "tight_window"
+                unit.append(ops[i + 1])
+                i += 2
+            else:
+                i += 1
         else:
             units.append([op])
             i += 1
@@ -334,6 +343,8 @@ def check_schedule(chains: Mapping[str, list[Op]]) -> list[str]:
                 errs.append(f"{pid}: step {cur.step_index} starts before step {prev.step_index} ends")
             if prev.pad_class == "tight_window" and prev.kind == "hold" and cur.start_s > prev.end_s + 1e-6:
                 errs.append(f"{pid}: tight delay before step {cur.step_index} slipped")
+            if cur.pad_class == "tight_window" and cur.kind == "hold" and cur.start_s > prev.end_s + 1e-6:
+                errs.append(f"{pid}: tight delay at step {cur.step_index} started late after step {prev.step_index}")
     return errs
 
 

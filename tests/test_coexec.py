@@ -115,3 +115,22 @@ def test_checker_and_trajectory_export(tmp_path: Path, capsys: pytest.CaptureFix
     summary = json.loads(capsys.readouterr().out)
     assert summary["n_remapped_labware"] == 3
     assert json.loads(out.read_text(encoding="utf-8"))["schema"] == TRAJECTORY_SCHEMA
+
+
+def test_tight_window_delay_does_not_stretch_after_preceding_block():
+    """Issue #51: tight delay must start immediately when preceding block ends."""
+    from stepbot.coexec import Op, check_schedule, schedule
+
+    a_ops = [
+        Op(protocol_id="A", step_index=0, kind="active", resource="gantry", duration_s=100.0, text="dispense"),
+        Op(protocol_id="A", step_index=1, kind="hold", resource="hold", duration_s=10.0, text="delay 10s", pad_class="tight_window"),
+        Op(protocol_id="A", step_index=2, kind="active", resource="gantry", duration_s=20.0, text="quench"),
+    ]
+    b_ops = [
+        Op(protocol_id="B", step_index=0, kind="active", resource="gantry", duration_s=50.0, text="other"),
+    ]
+    chains = {"A": a_ops, "B": b_ops}
+    schedule(chains)
+    assert check_schedule(chains) == []
+    assert abs(a_ops[1].start_s - a_ops[0].end_s) < 1e-6
+    assert abs(a_ops[2].start_s - a_ops[1].end_s) < 1e-6
