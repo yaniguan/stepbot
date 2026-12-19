@@ -17,6 +17,11 @@ produces measure the *harness and the gates*, not a language model:
 * ``stub_python_fault``      -- direct-Python baseline: always returns the seeded fault's
   unchecked Python, gated by `opentrons.simulate` only.
 
+With ``--expect dest|full`` every episode carries an environment-owned final-state
+expectation derived by simulating the gold protocol (`stepbot.expect.derive_expectation`). It
+is passed to `draft_protocol(..., expect=...)` by the harness; the generator only sees it as
+read-only request context and cannot supply or edit it.
+
 To evaluate a real model, pass ``--generator-cmd`` (a local command that reads the JSON
 request on stdin and prints a draft); it is run as the ``command`` arm.
 
@@ -58,6 +63,7 @@ from stepbot.draft import (  # noqa: E402
     action_trace,
     draft_protocol,
 )
+from stepbot.expect import EXPECT_MODES, derive_expectation  # noqa: E402
 
 EXAMPLE_FILES = ("dilution_series.yaml", "plate_fill.yaml", "reservoir_mix.yaml")
 
@@ -215,16 +221,23 @@ def evaluate_arm(
     *,
     max_rounds: int = 5,
     simulate: bool = False,
+    expect_mode: str | None = None,
 ) -> dict[str, Any]:
     rows = []
     for item in suite:
         generator, fmt = factory(item)
+        expect = (
+            derive_expectation(item["gold"], mode=expect_mode)
+            if expect_mode is not None and fmt == "yaml"
+            else None
+        )
         result = draft_protocol(
             item["prompt"],
             generator,
             max_rounds=max_rounds,
             simulate=simulate and fmt == "yaml",
             output_format=fmt,
+            expect=expect,
         )
         match = result.ok and result.actions == action_trace(item["gold"])
         stepbot_fault = None
@@ -267,6 +280,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("-k", "--max-rounds", type=int, default=5)
     parser.add_argument("--simulate", action="store_true", help="Also gate YAML on simulate.")
     parser.add_argument("--arms", nargs="*", default=None)
+    parser.add_argument(
+        "--expect",
+        choices=("none", *EXPECT_MODES),
+        default="none",
+        help="Final-state expectation derived from the gold protocol and attached to each episode.",
+    )
     parser.add_argument("--generator-cmd", default=None)
     parser.add_argument("--output", type=Path, default=None)
     parser.add_argument("--export-prompts", type=Path, default=None)
@@ -290,10 +309,16 @@ def main(argv: list[str] | None = None) -> int:
         "seed": args.seed,
         "max_rounds": args.max_rounds,
         "simulate_available": importlib.util.find_spec("opentrons") is not None,
+        "simulate_gate": bool(args.simulate),
+        "expect_mode": args.expect,
         "note": "stub_* arms are deterministic stubs that test the loop and gates, not a model",
         "arms": {
             name: evaluate_arm(
-                suite, arms[name], max_rounds=args.max_rounds, simulate=args.simulate
+                suite,
+                arms[name],
+                max_rounds=args.max_rounds,
+                simulate=args.simulate,
+                expect_mode=None if args.expect == "none" else args.expect,
             )
             for name in selected
         },

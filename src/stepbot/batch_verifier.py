@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import math
 from typing import Any, TypeGuard
 
@@ -49,6 +49,7 @@ from stepbot.compiler import (
     _require_identifier,
     _resolve_robot_and_api_level,
 )
+from stepbot.expect import FinalStateExpectation
 from stepbot.models import (
     VOLUME_TOLERANCE,
     DeckItem,
@@ -92,6 +93,7 @@ ERR_SOURCE_UNDERFLOW = 6
 ERR_WELL_OVERFILL = 7
 ERR_MIX_UNDERFLOW = 8
 ERR_CROSS_CONTAMINATION = 9
+ERR_FINAL_STATE_MISMATCH = 10
 
 ERROR_CODE_NAMES: dict[int, str] = {
     ERR_OK: "ok",
@@ -104,6 +106,7 @@ ERROR_CODE_NAMES: dict[int, str] = {
     ERR_WELL_OVERFILL: "well_overfill",
     ERR_MIX_UNDERFLOW: "mix_underflow",
     ERR_CROSS_CONTAMINATION: "cross_contamination",
+    ERR_FINAL_STATE_MISMATCH: "final_state_mismatch",
 }
 
 # Micro-op codes executed across all B protocols in lockstep
@@ -1828,15 +1831,105 @@ class BatchDeckVerifier:
         )
 
     def verify_batch(
-        self, protocols: Sequence[Mapping[str, Any]], *, verdicts_only: bool = False
+        self,
+        protocols: Sequence[Mapping[str, Any]],
+        *,
+        verdicts_only: bool = False,
+        expectations: Sequence[FinalStateExpectation | None] | None = None,
     ) -> BatchVerifyResult:
-        """Encode and verify `B` protocols using length-sorted cache-friendly buckets."""
+        """Encode and verify `B` protocols using length-sorted cache-friendly buckets.
+
+        `expectations[b]` is an environment-owned final-state expectation for protocol `b`
+        (or None). Protocols that pass every other check but end in a different final state
+        are marked `final_state_mismatch`, mirroring `compile_protocol(..., expect=...)`.
+        """
         n_total = len(protocols)
         if n_total == 0:
             raise ValueError("protocols batch must be non-empty")
+        if expectations is not None and len(expectations) != n_total:
+            raise ValueError("expectations must have one entry (or None) per protocol")
+        need_state = verdicts_only and expectations is not None
         if n_total <= 256:
-            return self.verify_program(self.encode(protocols), verdicts_only=verdicts_only)
-        return self.verify_bucketed(self.encode_bucketed(protocols), verdicts_only=verdicts_only)
+            result = self.verify_program(
+                self.encode(protocols), verdicts_only=verdicts_only and not need_state
+            )
+        else:
+            result = self.verify_bucketed(
+                self.encode_bucketed(protocols), verdicts_only=verdicts_only and not need_state
+            )
+        if expectations is None:
+            return result
+        return self.apply_final_state_expectations(protocols, result, expectations)
+
+    def apply_final_state_expectations(
+        self,
+        protocols: Sequence[Mapping[str, Any]],
+        result: BatchVerifyResult,
+        expectations: Sequence[FinalStateExpectation | None],
+    ) -> BatchVerifyResult:
+        """Deny protocols whose final `[slot, well]` volumes or species differ from `expect`."""
+        ok = result.ok.copy()
+        err = result.error_codes.copy()
+        for b, expect in enumerate(expectations):
+            if expect is None or not ok[b]:
+                continue
+            if not self._final_state_matches(protocols[b], result, b, expect):
+                ok[b] = False
+                err[b] = ERR_FINAL_STATE_MISMATCH
+        return replace(result, ok=ok, error_codes=err)
+
+    def _final_state_matches(
+        self,
+        data: Mapping[str, Any],
+        result: BatchVerifyResult,
+        b: int,
+        expect: FinalStateExpectation,
+    ) -> bool:
+        data_dict = data if isinstance(data, dict) else dict(data)
+        robot_type, _api, trash_slot = _resolve_robot_and_api_level(
+            data_dict, data_dict.get("metadata") or {}
+        )
+        prof = self._get_deck_profile(
+            robot_type, trash_slot, data_dict.get("deck"), data_dict.get("pipettes")
+        )
+        for alias, load_name in expect.labware.items():
+            item = prof.deck.get(alias)
+            if item is None or item.load_name != load_name:
+                return False
+        # Species bit `i` is the i-th distinct liquid name (bit 0 = '<unlabeled>'), as in encode.
+        names = ["<unlabeled>"]
+        for name in data_dict.get("liquids") or {}:
+            if name not in names:
+                names.append(name)
+
+        def decode(mask: int) -> frozenset[str]:
+            return frozenset(n for i, n in enumerate(names) if mask & (1 << i))
+
+        vols = result.volumes_ul[b]
+        masks = result.well_species_mask[b]
+        seen: set[tuple[int, int]] = set()
+        for key, want in expect.wells.items():
+            alias, _, well = key.partition(":")
+            item = prof.deck.get(alias)
+            if item is None or item.spec.is_tiprack or well not in item.spec.well_to_idx:
+                return False
+            s_idx, w_idx = prof.alias_to_slot_idx[alias], item.spec.well_to_idx[well]
+            seen.add((s_idx, w_idx))
+            if abs(float(vols[s_idx, w_idx]) - want.volume_ul) > VOLUME_TOLERANCE:
+                return False
+            if decode(int(masks[s_idx, w_idx])) != want.species:
+                return False
+        if expect.mode == "full":
+            for alias, item in prof.deck.items():
+                if item.spec.is_tiprack:
+                    continue
+                s_idx = prof.alias_to_slot_idx[alias]
+                for w_idx in range(len(item.spec.wells)):
+                    if (s_idx, w_idx) in seen:
+                        continue
+                    if float(vols[s_idx, w_idx]) > VOLUME_TOLERANCE or int(masks[s_idx, w_idx]):
+                        return False
+        return True
 
     def _exec_numpy(
         self, prog: BatchProtocolProgram, *, verdicts_only: bool = False
@@ -2831,6 +2924,7 @@ def verify_protocols_batch(
     device: str = "cpu",
     volume_mode: str = "float64_ul",
     check_contamination: bool = True,
+    expectations: Sequence[FinalStateExpectation | None] | None = None,
 ) -> BatchVerifyResult:
     """Convenience entry point to batch-verify `B` protocol mappings via `BatchDeckVerifier`."""
     verifier = BatchDeckVerifier(
@@ -2839,4 +2933,4 @@ def verify_protocols_batch(
         volume_mode=volume_mode,
         check_contamination=check_contamination,
     )
-    return verifier.verify_batch(protocols)
+    return verifier.verify_batch(protocols, expectations=expectations)

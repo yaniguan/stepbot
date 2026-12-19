@@ -7,9 +7,14 @@ No model is bundled and nothing here calls a hosted API. `ScriptedGenerator` and
 `CallableGenerator` are deterministic stubs for tests; `CommandGenerator` pipes each request
 as JSON to a local command so any locally hosted model can be plugged in.
 
-Each round: parse the YAML -> `stepbot compile` (schema, volume, tip and lineage checks) ->
-`stepbot check --mock` -> optionally `opentrons.simulate`. Errors are fed back for up to `k`
-rounds. Python is only emitted once every gate passes, and a receipt records every round.
+Each round: parse the YAML -> `stepbot compile` (schema, volume, tip and lineage checks, plus
+the final-state check when the episode carries an expectation) -> `stepbot check --mock` ->
+optionally `opentrons.simulate`. Errors are fed back for up to `k` rounds. Python is only
+emitted once every gate passes, and a receipt records every round.
+
+The final-state expectation (`stepbot.expect.FinalStateExpectation`) belongs to the episode,
+not to the candidate: it is passed to `draft_protocol(..., expect=...)` by the caller, shown to
+the generator as read-only context, and a candidate YAML with an ``expect`` key is rejected.
 
 Usage::
 
@@ -53,6 +58,7 @@ from stepbot.compiler import (
     _VALID_NEW_TIP,
     compile_protocol,
 )
+from stepbot.expect import FinalStateExpectation, load_expectation
 from stepbot.models import ValidationError
 
 DRAFT_RECEIPT_SCHEMA = "stepbot-draft-receipt/v1"
@@ -205,6 +211,7 @@ class DraftRequest:
     previous_output: str | None
     schema: dict[str, Any]
     output_format: str = "yaml"
+    expect: FinalStateExpectation | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -214,6 +221,7 @@ class DraftRequest:
             "previous_output": self.previous_output,
             "schema": self.schema,
             "output_format": self.output_format,
+            "expect": self.expect.to_dict() if self.expect is not None else None,
         }
 
 
@@ -353,8 +361,14 @@ def raw_simulate_errors(
     return (f"opentrons.simulate did not finish within {timeout_s:g} s",)
 
 
-def gate_yaml(text: str, *, simulate: bool = False) -> GateResult:
-    """Parse -> compile -> `check --mock` -> optional `opentrons.simulate`."""
+def gate_yaml(
+    text: str, *, simulate: bool = False, expect: FinalStateExpectation | None = None
+) -> GateResult:
+    """Parse -> compile (+ final-state check) -> `check --mock` -> optional simulate.
+
+    `expect` comes from the episode, never from `text`; a candidate carrying its own
+    ``expect`` key fails at the compile stage.
+    """
     try:
         data = yaml.safe_load(extract_code_block(text))
     except yaml.YAMLError as exc:
@@ -362,7 +376,7 @@ def gate_yaml(text: str, *, simulate: bool = False) -> GateResult:
     if not isinstance(data, dict):
         return GateResult(False, "parse", ("top level must be a mapping",))
     try:
-        python_src = compile_protocol(data)
+        python_src = compile_protocol(data, expect=expect)
     except ValidationError as exc:
         return GateResult(False, "compile", (f"ValidationError: {exc}",))
     mock = check_protocol_source(python_src, use_mock=True)
@@ -424,28 +438,31 @@ def draft_protocol(
     max_rounds: int = DEFAULT_MAX_ROUNDS,
     simulate: bool = False,
     output_format: str = "yaml",
+    expect: FinalStateExpectation | None = None,
 ) -> DraftResult:
     """Run the generate -> gate -> feedback loop for up to `max_rounds` rounds.
 
     `output_format="yaml"` gates with the stepbot compiler and checker (plus simulate when
-    `simulate=True`); `output_format="python"` is the simulate-only baseline arm.
+    `simulate=True`); `output_format="python"` is the simulate-only baseline arm. `expect`
+    is the episode's final-state expectation (YAML arm only).
     """
     if max_rounds < 1:
         raise ValueError("max_rounds must be >= 1")
     if output_format not in ("yaml", "python"):
         raise ValueError(f"unknown output_format {output_format!r}")
     schema = protocol_json_schema() if output_format == "yaml" else {}
+    expect_sha = expect.sha256() if expect is not None else None
     feedback: tuple[str, ...] = ()
     previous: str | None = None
     history: list[dict[str, Any]] = []
     for idx in range(max_rounds):
-        request = DraftRequest(prompt, idx, feedback, previous, schema, output_format)
+        request = DraftRequest(prompt, idx, feedback, previous, schema, output_format, expect)
         try:
             text = generator.generate(request)
         except Exception as exc:  # noqa: BLE001 - generator failures end the loop cleanly
             history.append({"round": idx + 1, "ok": False, "stage": "generate", "errors": [str(exc)]})
             break
-        gate = gate_yaml(text, simulate=simulate) if output_format == "yaml" else (
+        gate = gate_yaml(text, simulate=simulate, expect=expect) if output_format == "yaml" else (
             gate_python_simulate_only(text)
         )
         history.append(
@@ -462,6 +479,7 @@ def draft_protocol(
                 "schema": DRAFT_RECEIPT_SCHEMA,
                 "prompt_sha256": _sha(prompt),
                 "output_format": output_format,
+                "expect_sha256": expect_sha,
                 "ok": True,
                 "rounds": idx + 1,
                 "max_rounds": max_rounds,
@@ -479,6 +497,7 @@ def draft_protocol(
         "schema": DRAFT_RECEIPT_SCHEMA,
         "prompt_sha256": _sha(prompt),
         "output_format": output_format,
+        "expect_sha256": expect_sha,
         "ok": False,
         "rounds": len(history),
         "max_rounds": max_rounds,
@@ -512,6 +531,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("-o", "--output", type=Path, default=None, help="Accepted YAML path.")
     parser.add_argument("--receipt", type=Path, default=None, help="Receipt JSON path.")
     parser.add_argument("--python", type=Path, default=None, help="Emit Python after passing.")
+    parser.add_argument(
+        "--expect",
+        type=Path,
+        default=None,
+        help="Expected final deck state JSON (from `stepbot expect`) the draft must reach.",
+    )
     args = parser.parse_args(argv)
 
     if args.schema:
@@ -524,6 +549,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         CommandGenerator(args.generator_cmd),
         max_rounds=args.max_rounds,
         simulate=args.simulate,
+        expect=load_expectation(args.expect) if args.expect is not None else None,
     )
     if args.receipt is not None:
         args.receipt.write_text(json.dumps(result.receipt, indent=2) + "\n", encoding="utf-8")

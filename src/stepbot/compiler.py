@@ -30,6 +30,7 @@ from stepbot.catalog import (
     parse_api_level,
 )
 from stepbot.codegen import build_protocol_manifest, render_protocol
+from stepbot.expect import FinalStateExpectation, check_final_state, reject_candidate_expect
 from stepbot.models import (
     VOLUME_TOLERANCE,
     CommentStep,
@@ -1910,6 +1911,7 @@ def parse_and_validate(data: dict[str, Any]) -> ProtocolSpec:
     """Validate raw protocol dictionary and lower high-level steps."""
     if not isinstance(data, dict):
         raise ValidationError("Protocol root must be a mapping/object")
+    reject_candidate_expect(data)
     _check_allowed_keys(data, _ROOT_KEYS, "protocol root")
     protocol_allow_contam = _parse_bool(
         data.get("allow_contamination"), "protocol 'allow_contamination'"
@@ -2057,9 +2059,17 @@ def parse_and_validate(data: dict[str, Any]) -> ProtocolSpec:
     )
 
 
-def compile_protocol(data: dict[str, Any]) -> str:
-    """Validate and compile a protocol dictionary to Opentrons Python API v2 source."""
+def compile_protocol(
+    data: dict[str, Any], *, expect: FinalStateExpectation | None = None
+) -> str:
+    """Validate and compile a protocol dictionary to Opentrons Python API v2 source.
+
+    `expect` is an environment-owned final-state expectation (see `stepbot.expect`); when it
+    is given, a protocol whose simulated final deck state differs from it is rejected.
+    """
     spec = parse_and_validate(data)
+    if expect is not None:
+        check_final_state(spec, expect)
     return render_protocol(spec)
 
 
@@ -2068,10 +2078,13 @@ def compile_file(
     output_path: Path | str | None = None,
     *,
     manifest_path: Path | str | None = None,
+    expect: FinalStateExpectation | None = None,
 ) -> str:
     """Compile a YAML or JSON protocol file and optionally write Python and JSON manifest outputs."""
     data = load_protocol_data(input_path)
     spec = parse_and_validate(data)
+    if expect is not None:
+        check_final_state(spec, expect)
     source = render_protocol(spec)
     if output_path is not None:
         out = Path(output_path)

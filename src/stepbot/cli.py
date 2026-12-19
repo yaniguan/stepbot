@@ -12,6 +12,7 @@ import sys
 
 from stepbot.checker import check_protocol
 from stepbot.compiler import compile_file
+from stepbot.expect import derive_expectation, load_expectation
 from stepbot.mcp_runtime import (
     DEFAULT_MAX_CONSUMED_NONCES,
     DEFAULT_MCP_SECRET_KEY,
@@ -44,6 +45,30 @@ def _build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
         help="Optional output path for machine-readable JSON protocol manifest.",
+    )
+    compile_cmd.add_argument(
+        "--expect",
+        type=Path,
+        default=None,
+        help=(
+            "Expected final deck state (JSON from `stepbot expect`); the protocol is rejected "
+            "if its simulated final per-well volumes or species differ."
+        ),
+    )
+
+    expect_cmd = sub.add_parser(
+        "expect",
+        help="Derive an expected final deck state from a trusted reference protocol.",
+    )
+    expect_cmd.add_argument("reference", type=Path, help="Reference YAML/JSON protocol.")
+    expect_cmd.add_argument(
+        "--mode",
+        choices=("full", "dest"),
+        default="full",
+        help="full: every well (closed world); dest: reference destination wells only.",
+    )
+    expect_cmd.add_argument(
+        "-o", "--output", type=Path, default=None, help="Output JSON path (default: stdout)."
     )
 
     check_cmd = sub.add_parser("check", help="Simulate and check a compiled protocol file.")
@@ -195,10 +220,12 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "compile":
         try:
+            expect = load_expectation(args.expect) if args.expect is not None else None
             source = compile_file(
                 args.input,
                 args.output,
                 manifest_path=args.manifest,
+                expect=expect,
             )
         except (ValidationError, OSError, UnicodeDecodeError) as exc:
             print(f"Validation error: {exc}", file=sys.stderr)
@@ -209,6 +236,22 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"Wrote {args.output}")
         if args.manifest is not None and args.output is not None:
             print(f"Wrote manifest {args.manifest}")
+        return 0
+
+    if args.command == "expect":
+        from stepbot.compiler import load_protocol_data
+
+        try:
+            expectation = derive_expectation(load_protocol_data(args.reference), mode=args.mode)
+        except (ValidationError, OSError, UnicodeDecodeError) as exc:
+            print(f"Validation error: {exc}", file=sys.stderr)
+            return 1
+        text = json.dumps(expectation.to_dict(), indent=2, allow_nan=False) + "\n"
+        if args.output is None:
+            sys.stdout.write(text)
+        else:
+            args.output.write_text(text, encoding="utf-8", newline="\n")
+            print(f"Wrote {args.output}")
         return 0
 
     if args.command == "coexec":
