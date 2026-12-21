@@ -706,3 +706,28 @@ def test_exact_brief_retroactive_premix_deadline_and_live_http_clients(
         )
         assert compiled.verification_report.ok is True
 
+
+def test_rt_pcr_disambiguation_and_expanded_vague_terms() -> None:
+    from stepbot.llm_protocol_intake import assert_no_vague_quantities
+
+    assert parse_temperature_shorthand_c("Incubate at RT for 10 min") == (25.0, "RT->25.0C")
+    assert parse_temperature_shorthand_c("Incubate at room temperature for 10 min") == (25.0, "RT->25.0C")
+    for non_temp in (
+        "Run RT-PCR for 30 cycles",
+        "Prepare RT-qPCR master mix",
+        "Add RT enzyme to plate:A1",
+        "Set up reverse transcriptase RT reaction",
+    ):
+        assert parse_temperature_shorthand_c(non_temp) is None, f"False RT match: {non_temp}"
+
+    for phrase in (
+        "Add a scoop of salt to plate:A1",
+        "Add a spatula tip of catalyst",
+        "Add a minimal amount of DMSO",
+        "Add enough to cover the tissue",
+        "Top up water q.s.",
+        "Add buffer as required",
+    ):
+        with pytest.raises(VagueBenchNoteError):
+            assert_no_vague_quantities(phrase)
+
