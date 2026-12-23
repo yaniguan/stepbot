@@ -339,11 +339,288 @@ def test_yaml_protocol_multi_fault_streaming_repair(tmp_path: Path) -> None:
     assert cli_out["solved"] is True
 
 
-def test_benchmark_exceeds_50pct_solve_gain_and_5x_token_savings() -> None:
+def test_scripted_benchmark_is_labelled_as_harness_check_not_model() -> None:
     bench = run_try_again_decoder_benchmark(n_tasks=40, seed=2026)
-    hl = bench["headline"]
-    assert hl["pass_at_1_solve_rate_pct"] == pytest.approx(45.0, abs=1.0)
-    assert hl["streaming_prefix_rollback_at_5_solve_rate_pct"] >= 95.0
-    assert hl["relative_solve_rate_gain_pct"] > 50.0
-    assert hl["repaired_protocol_total_token_savings_x"] > 5.0
-    assert hl["retry_overhead_token_savings_x"] > 5.0
+    assert bench["policy"] == "scripted"
+    assert bench["is_model_measurement"] is False
+    assert bench["token_accounting"] == "modeled"
+    assert "scripted policy, not a decoder or a model" in bench["disclaimer"]
+    assert bench["scripted_inputs"]["fault_task_rate"] == pytest.approx(0.55)
+    assert bench["scripted_inputs"]["blind_resample_success_p"] == pytest.approx(0.28)
+    assert bench["modeled_token_constants"] == {
+        "prompt_tokens": 1536,
+        "tokens_per_step": 36,
+        "streaming_delta_feedback_tokens": 20,
+        "full_redecode_feedback_tokens": 96,
+    }
+    # No relative "solve-rate gain" headline is reported for a scripted policy.
+    assert "headline" not in bench
+    assert "relative_solve_rate_gain_pct" not in json.dumps(bench)
+    crit = bench["streaming_rollback_criterion"]
+    assert crit["applies"] is False and crit["passes"] is None
+
+    # The scripted pass rates follow from the scripted inputs; pin them as a harness regression.
+    sm = bench["summary"]
+    assert sm["pass_at_1_pass_rate_pct"] == pytest.approx(45.0)
+    assert sm["naive_resampling_at_5_pass_rate_pct"] == pytest.approx(52.5)
+    assert sm["streaming_prefix_rollback_at_5_pass_rate_pct"] == pytest.approx(100.0)
+    assert sm["retry_overhead_token_ratio_x"] == pytest.approx(72.91)
+    assert sm["repaired_protocol_total_token_ratio_x"] == pytest.approx(7.25)
+    for regime in bench["regimes"].values():
+        assert regime["token_accounting"] == "modeled"
+
+
+def test_benchmark_cli_text_states_scripted_policy() -> None:
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(REPO_ROOT / "src")
+    proc = subprocess.run(
+        [sys.executable, "-m", "stepbot.try_again_decoder", "--benchmark", "--n-tasks", "4"],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "scripted policy, not a model" in proc.stdout
+    assert "1536 prompt tokens + 36 per step" in proc.stdout
+    assert "solve-rate gain" not in proc.stdout
+
+
+def test_doc_does_not_present_scripted_numbers_as_solve_rates() -> None:
+    doc = (REPO_ROOT / "docs" / "FAST_DECODE_TRY_AGAIN.md").read_text(encoding="utf-8")
+    assert "Verified Solve Rate" not in doc
+    assert "+122.22%" not in doc
+    assert "72.91x" not in doc
+    assert "scripted policy" in doc
+    assert "inputs, not results" in doc
+    assert "--generator-cmd" in doc
+
+
+def _bench_task() -> Any:
+    from stepbot.try_again_decoder import build_stepbot_try_again_benchmark_tasks
+
+    return build_stepbot_try_again_benchmark_tasks(n_tasks=2)[1]
+
+
+def test_step_request_carries_task_header_intent_and_prefix() -> None:
+    from stepbot.try_again_decoder import OpenAICompatibleProtocolStepGenerator, build_step_request
+
+    task = _bench_task()
+    deck = build_initial_deck_state(task.header_spec)
+    ctx = StepDecodeContext(
+        protocol_id=task.protocol_id,
+        step_index=1,
+        target_step_count=len(task.gold_steps),
+        prefix_steps=(task.gold_steps[0],),
+        deck_state=deck,
+        attempt_index=1,
+        feedback_enabled=True,
+        delta_error_prompt="[ABORT step=1 code=x] too much",
+        violations_at_checkpoint=(),
+        tabu_banned_hashes=frozenset({"abc"}),
+        rng_seed=7,
+        task_description=task.task_description,
+        header_spec=task.header_spec,
+        step_intent=task.step_intents[1],
+    )
+    req = build_step_request(ctx)
+    assert req["task_description"].startswith("Write the 16-step stepbot protocol 'bench_proto_01'")
+    assert req["header_spec"]["modules"]["tc"]["type"] == "thermocycler"
+    assert req["step_intent"] == "transfer 40 uL from reservoir:A1 to plate:A1 with the left pipette (new tip always)"
+    assert req["prefix_steps"] == [task.gold_steps[0]]
+    assert req["verifier_feedback"] == "[ABORT step=1 code=x] too much"
+    assert req["tabu_banned_hashes"] == ["abc"]
+    assert req["well_volumes_ul"]["reservoir:A1"] == pytest.approx(1200.0)
+
+    body = OpenAICompatibleProtocolStepGenerator(api_key="unused").build_request_body(ctx)
+    user_msg = json.loads(body["messages"][1]["content"])
+    assert user_msg["step_intent"] == req["step_intent"]
+    assert user_msg["task_description"] == req["task_description"]
+    assert user_msg["header_spec"] == req["header_spec"]
+    assert "header_spec" in body["messages"][0]["content"]
+
+
+def test_describe_step_matches_nl_draft_benchmark_rendering() -> None:
+    sys.path.insert(0, str(REPO_ROOT / "benchmarks"))
+    import nl_draft_eval as ev
+
+    from stepbot.describe import describe_step, describe_step_object
+
+    params = {"pipette": "left", "src": "reservoir:A1", "dst": "plate:A2", "volume": 65.0, "new_tip": "always"}
+    assert ev._describe_step("transfer", params) == describe_step("transfer", params)
+    assert describe_step_object({"transfer": params}) == (
+        "transfer 65 uL from reservoir:A1 to plate:A2 with the left pipette (new tip always)"
+    )
+    assert describe_step_object({"module_action": {"module": "hs", "action": "close_latch"}}) == (
+        "module_action (module hs; action close_latch)"
+    )
+
+
+def test_parse_step_reply_accepts_bare_wrapped_and_fenced() -> None:
+    from stepbot.try_again_decoder import parse_step_reply
+
+    step = {"comment": {"text": "hi"}}
+    assert parse_step_reply(json.dumps(step)) == (step, None)
+    wrapped = json.dumps({"step": step, "usage": {"prompt_tokens": 10, "completion_tokens": 3}})
+    assert parse_step_reply(wrapped) == (step, {"prompt_tokens": 10, "completion_tokens": 3})
+    assert parse_step_reply("```json\n" + json.dumps(step) + "\n```") == (step, None)
+
+
+_GOLD_ECHO_SCRIPT = """
+import json, re, sys
+req = json.load(sys.stdin)
+log = {log!r}
+if log:
+    with open(log, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(req) + "\\n")
+intent = req["step_intent"]
+m = re.match(r"transfer ([0-9.]+) uL from (\\S+) to (\\S+) with the (\\w+) pipette", intent)
+if m:
+    step = {{"transfer": {{"pipette": m.group(4), "src": m.group(2), "dst": m.group(3),
+                          "volume": float(m.group(1)), "new_tip": "always"}}}}
+elif intent.startswith("module_action"):
+    kv = dict(p.split(" ", 1) for p in intent[len("module_action ("):-1].split("; "))
+    step = {{"module_action": kv}}
+elif intent.startswith("mix"):
+    step = {{"mix": {{"pipette": "left", "well": "plate:A1", "volume": 45.0, "reps": 3}}}}
+else:
+    step = {{"comment": {{"text": "Initialize 16-step deck assay"}}}}
+mode = {mode!r}
+if mode == "garbage":
+    print("not json")
+elif mode == "no_usage":
+    print(json.dumps(step))
+else:
+    print(json.dumps({{"step": step, "usage": {{"prompt_tokens": 100, "completion_tokens": 7}}}}))
+"""
+
+
+def _write_step_script(tmp_path: Path, mode: str, log: str = "") -> str:
+    script = tmp_path / f"step_{mode}.py"
+    script.write_text(_GOLD_ECHO_SCRIPT.format(log=log, mode=mode), encoding="utf-8")
+    return f"{sys.executable} {script}"
+
+
+def test_command_generator_measured_tokens_and_request_context(tmp_path: Path) -> None:
+    from stepbot.try_again_decoder import CommandProtocolStepGenerator
+
+    task = _bench_task()
+    log = tmp_path / "requests.jsonl"
+    gen = CommandProtocolStepGenerator(_write_step_script(tmp_path, "usage", str(log)))
+    res = StreamingDeckTryAgainDecoder(max_attempts=5).decode_streaming_with_rollback(
+        task.protocol_id,
+        task.header_spec,
+        len(task.gold_steps),
+        gen,
+        task_description=task.task_description,
+        step_intents=task.step_intents,
+    )
+    assert res.solved is True
+    assert res.token_accounting == "measured"
+    assert res.generator_calls == 16
+    assert res.prefill_tokens == 16 * 100
+    assert res.decode_tokens == 16 * 7
+    assert res.total_tokens == 16 * 107
+    requests = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    assert len(requests) == 16
+    assert all(r["task_description"] == task.task_description for r in requests)
+    assert [r["step_intent"] for r in requests] == list(task.step_intents)
+    assert requests[3]["prefix_steps"] == [dict(s) for s in task.gold_steps[:3]]
+    assert requests[0]["header_spec"] == task.header_spec
+
+
+def test_command_generator_without_usage_falls_back_to_modeled(tmp_path: Path) -> None:
+    from stepbot.try_again_decoder import CommandProtocolStepGenerator
+
+    task = _bench_task()
+    gen = CommandProtocolStepGenerator(_write_step_script(tmp_path, "no_usage"))
+    res = StreamingDeckTryAgainDecoder(max_attempts=5).decode_whole_protocol_baseline(
+        task.protocol_id,
+        task.header_spec,
+        len(task.gold_steps),
+        gen,
+        mode="pass_at_1",
+        max_attempts=1,
+        feedback_enabled=False,
+        step_intents=task.step_intents,
+    )
+    assert res.solved is True
+    assert res.token_accounting == "modeled"
+    assert res.total_tokens == 1536 + 16 * 36
+
+
+def test_partial_usage_reports_modeled_tokens() -> None:
+    calls = {"n": 0}
+
+    class HalfUsage:
+        last_usage: dict[str, int] | None = None
+
+        def propose_step(self, ctx: StepDecodeContext) -> dict[str, Any]:
+            calls["n"] += 1
+            self.last_usage = {"prompt_tokens": 5, "completion_tokens": 1} if calls["n"] % 2 else None
+            return {"comment": {"text": "x"}}
+
+    res = StreamingDeckTryAgainDecoder(max_attempts=1).decode_streaming_with_rollback(
+        "p", _base_header(), 4, HalfUsage()
+    )
+    assert res.token_accounting == "modeled"
+    assert res.total_tokens == 1536 + 4 * 36
+
+
+def test_command_generator_unparseable_reply_is_rejected_not_crash(tmp_path: Path) -> None:
+    from stepbot.try_again_decoder import CommandProtocolStepGenerator
+
+    task = _bench_task()
+    gen = CommandProtocolStepGenerator(_write_step_script(tmp_path, "garbage"))
+    res = StreamingDeckTryAgainDecoder(max_attempts=2).decode_streaming_with_rollback(
+        task.protocol_id, task.header_spec, len(task.gold_steps), gen
+    )
+    assert res.solved is False
+    assert res.violations_encountered
+
+
+def test_wrong_but_verifier_clean_protocol_does_not_pass() -> None:
+    from stepbot.try_again_decoder import matches_gold_final_state
+
+    task = _bench_task()
+    assert matches_gold_final_state(task, task.gold_steps) is True
+    comments = [{"comment": {"text": "noop"}} for _ in task.gold_steps]
+    assert matches_gold_final_state(task, comments) is False
+
+    bench = run_try_again_decoder_benchmark(
+        n_tasks=2,
+        generator=CallableProtocolStepGenerator(lambda ctx: {"comment": {"text": "noop"}}),
+        policy="comments",
+    )
+    for regime in bench["regimes"].values():
+        assert regime["n_verifier_accepted"] == 2
+        assert regime["n_passed"] == 0
+
+
+def test_benchmark_cli_generator_cmd_writes_measured_report(tmp_path: Path) -> None:
+    out = tmp_path / "report.json"
+    cmd = _write_step_script(tmp_path, "usage")
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(REPO_ROOT / "src")
+    proc = subprocess.run(
+        [
+            sys.executable, "-m", "stepbot.try_again_decoder", "--benchmark",
+            "--generator-cmd", cmd, "--n-tasks", "2", "--output", str(out),
+        ],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    report = json.loads(out.read_text(encoding="utf-8"))
+    assert report["policy"] == f"command:{cmd}"
+    assert report["is_model_measurement"] is True
+    assert report["token_accounting"] == "measured"
+    assert "disclaimer" not in report and "modeled_token_constants" not in report
+    assert report["summary"]["pass_at_1_pass_rate_pct"] == pytest.approx(100.0)
+    assert report["regimes"]["pass_at_1"]["mean_total_tokens"] == pytest.approx(16 * 107)
+    assert report["streaming_rollback_criterion"]["applies"] is True
+    # Equal pass rates: streaming is not 5 points above naive, so the criterion fails.
+    assert report["streaming_rollback_criterion"]["passes"] is False
+    assert "tokens measured" in proc.stdout

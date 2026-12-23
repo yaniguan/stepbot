@@ -63,6 +63,9 @@ from stepbot.draft import (  # noqa: E402
     action_trace,
     draft_protocol,
 )
+from stepbot.describe import describe_step as _describe_step  # noqa: E402
+from stepbot.describe import fmt_num as _fmt_num  # noqa: E402
+from stepbot.describe import fmt_wells as _fmt_wells  # noqa: E402
 from stepbot.expect import EXPECT_MODES, derive_expectation  # noqa: E402
 
 EXAMPLE_FILES = ("dilution_series.yaml", "plate_fill.yaml", "reservoir_mix.yaml")
@@ -71,43 +74,6 @@ EXAMPLE_FILES = ("dilution_series.yaml", "plate_fill.yaml", "reservoir_mix.yaml"
 # --------------------------------------------------------------------------------------------
 # Prompt suite
 # --------------------------------------------------------------------------------------------
-
-
-def _fmt_wells(raw: Any) -> str:
-    if isinstance(raw, list):
-        return ", ".join(str(w) for w in raw)
-    return str(raw)
-
-
-def _fmt_num(value: Any) -> str:
-    return f"{float(value):g}" if isinstance(value, (int, float)) else str(value)
-
-
-def _describe_step(kind: str, p: Any) -> str:
-    if not isinstance(p, dict):
-        return f"note '{p}'" if kind == "comment" else kind
-    src = p.get("src", p.get("source"))
-    dst = p.get("dst", p.get("dest", p.get("destination")))
-    extras = [
-        f"{k.replace('_', ' ')} {_fmt_num(v) if not isinstance(v, (list, dict)) else json.dumps(v)}"
-        for k, v in p.items()
-        if k not in ("src", "source", "dst", "dest", "destination", "volume", "pipette", "text", "message")
-    ]
-    tail = f" ({'; '.join(extras)})" if extras else ""
-    who = f" with the {p['pipette']} pipette" if "pipette" in p else ""
-    if kind in ("transfer", "distribute"):
-        return f"{kind} {_fmt_num(p.get('volume'))} uL from {_fmt_wells(src)} to {_fmt_wells(dst)}{who}{tail}"
-    if kind == "mix":
-        return f"mix {_fmt_wells(p.get('wells', p.get('well')))} at {_fmt_num(p.get('volume'))} uL{who}{tail}"
-    if kind == "discard":
-        return f"discard {_fmt_num(p.get('volume'))} uL from {_fmt_wells(src)}{who}{tail}"
-    if kind == "dilution_series":
-        return f"run a dilution series{who}{tail}"
-    if kind in ("delay", "pause"):
-        return f"{kind}{tail}"
-    if kind == "comment":
-        return f"note '{p.get('text', p.get('message', ''))}'"
-    return f"{kind}{tail}"
 
 
 def render_prompt(proto: dict[str, Any]) -> str:
