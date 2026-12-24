@@ -1457,7 +1457,7 @@ class CommandProtocolStepGenerator:
     """
 
     def __init__(self, command: Sequence[str] | str, *, timeout_s: float = 600.0) -> None:
-        self.command = shlex.split(command) if isinstance(command, str) else list(command)
+        self.command = shlex.split(command, posix=(os.name != "nt")) if isinstance(command, str) else list(command)
         self.timeout_s = timeout_s
         self.last_usage: dict[str, int] | None = None
 
