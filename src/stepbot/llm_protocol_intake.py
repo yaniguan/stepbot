@@ -86,9 +86,11 @@ _VAGUE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "vague_volume",
         re.compile(
             r"\b(?:a\s+splash(?:\s+of)?|splashes\s+of|a\s+drop\s+of|several\s+drops(?:\s+of)?|"
-            r"a\s+pinch(?:\s+of)?|a\s+dash(?:\s+of)?|a\s+bit\s+of|a\s+little(?:\s+bit)?(?:\s+of)?|"
+            r"a\s+pinch(?:\s+of)?|a\s+dash(?:\s+of)?|a\s+scoop(?:\s+of)?|a\s+spatula\s+tip(?:\s+of)?|"
+            r"a\s+bit\s+of|a\s+little(?:\s+bit)?(?:\s+of)?|"
             r"some\s+(?:buffer|ethanol|etoh|water|pbs|enzyme|reagent|media|substrate|acid|base)|"
-            r"generous\s+amount|tiny\s+amount|unmeasured)\b",
+            r"generous\s+amount|tiny\s+amount|small\s+amount|minimal\s+amount|trace\s+amount|"
+            r"enough\s+to\s+(?:cover|submerge)|to\s+taste|as\s+(?:needed|required)|q\.?s\.?|unmeasured)\b",
             re.IGNORECASE,
         ),
     ),
@@ -168,7 +170,11 @@ def parse_temperature_shorthand_c(text: str) -> tuple[float, str] | None:
     """Normalize shorthand temperature phrases (``'RT'``, ``'ice'``, ``'37 C'``) to Celsius."""
     if re.search(r"\b(?:on\s+ice|ice[- ]bath|ice[- ]cold|ice)\b", text, re.IGNORECASE):
         return 4.0, "ice->4.0C"
-    if re.search(r"\b(?:RT|room\s+temp(?:erature)?|ambient)\b", text):
+    if re.search(
+        r"\b(?:room\s+temp(?:erature)?|ambient)\b"
+        r"|(?<![-\w])RT(?![-\w])(?!\s*(?:[-/]\s*(?i:PCR|qPCR|LAMP)|(?i:reaction|buffer|enzyme|mix|primer|step|kit|product|polymerase|transcriptase)\b))",
+        text,
+    ):
         return 25.0, "RT->25.0C"
     if re.search(r"\broom\s+temp(?:erature)?\b", text, re.IGNORECASE):
         return 25.0, "room_temperature->25.0C"
