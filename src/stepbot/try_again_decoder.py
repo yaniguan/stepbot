@@ -6,12 +6,20 @@ filter-tip stroke limits, tip-lineage cross-contamination, and hardware module l
 interlocks (`thermocycler`, `heater_shaker`, `temperature_module`).
 
 On any formal or physical violation at step `j`:
-  1. **Aborts mid-generation immediately** at step `j` (eliminating wasted tail tokens
-     for steps `j+1 .. N-1`).
-  2. **Rolls back the simulated deck & KV prefix in O(1)** to checkpoint `j-1` (`0`
-     prompt re-prefill, `0` re-decoding of valid prefix steps `0 .. j-1`).
+  1. **Aborts mid-generation immediately** at step `j` (no tail steps `j+1 .. N-1` are
+     requested from the generator).
+  2. **Rolls back the simulated deck state** to checkpoint `j-1` and keeps the verified
+     prefix steps `0 .. j-1`.
   3. **Masks the refuted step in a per-checkpoint Tabu set** and injects a minimal
      structured counterexample delta to repair the protocol in `<= 5` tries.
+
+Benchmark caveat: `--benchmark` without `--generator-cmd` runs a *scripted policy*
+(`ScriptedBenchmarkStepGenerator`), not a decoder or a model. Its pass rates are fixed by
+inputs: 55% of tasks carry planted faults (`idx % 20 >= 9`), blind resampling succeeds with
+probability 0.28 per faulted step, and the policy returns the gold step whenever verifier
+feedback is present. Token counts are modeled as a 1536-token prompt plus 36 tokens per step;
+no KV cache is kept or measured. Use `--generator-cmd` to measure a real model, in which case
+token counts come from the generator's reported usage when it provides them.
 """
 
 from __future__ import annotations
@@ -23,6 +31,8 @@ import json
 import os
 import random
 import re
+import shlex
+import subprocess
 import sys
 import time
 import urllib.request
@@ -39,6 +49,7 @@ from stepbot.catalog import (
 )
 from stepbot.checker import CheckResult, check_protocol_source
 from stepbot.compiler import compile_protocol
+from stepbot.describe import describe_step_object
 from stepbot.models import DeckSlot, LabwareSpec, PipetteSpec, plan_transfer_strokes
 
 NL_PER_UL: int = 1_000
@@ -1329,6 +1340,13 @@ def compile_verified_protocol_to_python(
 # ---------------------------------------------------------------------------
 
 
+# Modeled token constants, used only when a generator does not report its own usage.
+MODELED_PROMPT_TOKENS: int = 1536
+MODELED_TOKENS_PER_STEP: int = 36
+MODELED_DELTA_FEEDBACK_TOKENS: int = 20
+MODELED_FULL_REDECODE_FEEDBACK_TOKENS: int = 96
+
+
 @dataclass(frozen=True)
 class StepDecodeContext:
     """Context supplied to an LLM or programmatic generator at step `step_index`."""
@@ -1344,10 +1362,18 @@ class StepDecodeContext:
     violations_at_checkpoint: tuple[DeckStepViolation, ...]
     tabu_banned_hashes: frozenset[str]
     rng_seed: int
+    task_description: str = ""
+    header_spec: Mapping[str, Any] = field(default_factory=dict)
+    step_intent: str = ""
 
 
 class ProtocolStepGenerator(Protocol):
-    """Interface for live step-by-step LLM or rule-guided protocol decoders."""
+    """Interface for live step-by-step LLM or rule-guided protocol decoders.
+
+    A generator may also expose `last_usage`, a mapping with `prompt_tokens` and
+    `completion_tokens` for its most recent `propose_step` call. When every call reports
+    usage, the decoder reports measured token counts instead of modeled ones.
+    """
 
     def propose_step(self, ctx: StepDecodeContext) -> dict[str, Any]: ...
 
@@ -1362,8 +1388,108 @@ class CallableProtocolStepGenerator:
         return self._fn(ctx)
 
 
+STEP_GENERATOR_SYSTEM_PROMPT = (
+    "You write one step of a stepbot liquid-handling protocol at a time. "
+    "Reply with a single JSON object for the requested step only, in stepbot step syntax, "
+    'for example {"transfer": {"pipette": "left", "src": "reservoir:A1", "dst": "plate:A1", '
+    '"volume": 50.0, "new_tip": "always"}}, {"mix": {...}}, {"comment": {"text": "..."}} or '
+    '{"module_action": {"module": "tc", "action": "open_lid"}}. '
+    "Use only labware, modules and pipettes declared in header_spec. "
+    "If verifier_feedback is present, the previous attempt at this step was rejected; fix it. "
+    "Never repeat a step whose canonical hash is listed in tabu_banned_hashes."
+)
+
+
+def build_step_request(ctx: StepDecodeContext) -> dict[str, Any]:
+    """JSON request describing step `ctx.step_index` for a live step generator."""
+    return {
+        "protocol_id": ctx.protocol_id,
+        "task_description": ctx.task_description,
+        "header_spec": dict(ctx.header_spec),
+        "step_index": ctx.step_index,
+        "target_step_count": ctx.target_step_count,
+        "step_intent": ctx.step_intent,
+        "prefix_steps": [copy.deepcopy(s) for s in ctx.prefix_steps],
+        "well_volumes_ul": {w: nl_to_ul(v) for w, v in sorted(ctx.deck_state.well_volumes_nl.items()) if v},
+        "attempt_index": ctx.attempt_index,
+        "verifier_feedback": ctx.delta_error_prompt if ctx.feedback_enabled else "",
+        "tabu_banned_hashes": sorted(ctx.tabu_banned_hashes),
+        "rng_seed": ctx.rng_seed,
+        "system_prompt": STEP_GENERATOR_SYSTEM_PROMPT,
+    }
+
+
+def _parse_usage(raw: Any) -> dict[str, int] | None:
+    if not isinstance(raw, Mapping):
+        return None
+    try:
+        prompt = int(raw["prompt_tokens"])
+        completion = int(raw["completion_tokens"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return {"prompt_tokens": prompt, "completion_tokens": completion}
+
+
+_FENCED_JSON_RE = re.compile(r"```[a-zA-Z0-9_-]*\s*\n(.*?)```", re.DOTALL)
+
+
+def parse_step_reply(text: str) -> tuple[dict[str, Any], dict[str, int] | None]:
+    """Parse a generator reply into `(step, usage)`.
+
+    Accepts either a bare step object or `{"step": {...}, "usage": {...}}`, optionally inside
+    a fenced code block.
+    """
+    m = _FENCED_JSON_RE.search(text)
+    parsed = json.loads(m.group(1) if m else text)
+    if not isinstance(parsed, dict):
+        raise TypeError("step generator must return a JSON object")
+    if isinstance(parsed.get("step"), dict):
+        return dict(parsed["step"]), _parse_usage(parsed.get("usage"))
+    return parsed, None
+
+
+class CommandProtocolStepGenerator:
+    """Run a local command per step; the request is JSON on stdin, the step is JSON on stdout.
+
+    Mirrors `stepbot.draft.CommandGenerator` so a local open-weights model can be plugged in
+    without a hosted API. Stdout is either a bare step object or
+    `{"step": {...}, "usage": {"prompt_tokens": N, "completion_tokens": M}}`.
+    """
+
+    def __init__(self, command: Sequence[str] | str, *, timeout_s: float = 600.0) -> None:
+        self.command = shlex.split(command, posix=(os.name != "nt")) if isinstance(command, str) else list(command)
+        self.timeout_s = timeout_s
+        self.last_usage: dict[str, int] | None = None
+
+    def propose_step(self, ctx: StepDecodeContext) -> dict[str, Any]:
+        self.last_usage = None
+        proc = subprocess.run(
+            self.command,
+            input=json.dumps(build_step_request(ctx)),
+            capture_output=True,
+            text=True,
+            timeout=self.timeout_s,
+            check=False,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(
+                f"generator command exited {proc.returncode}: {proc.stderr.strip()[:400]}"
+            )
+        try:
+            step, usage = parse_step_reply(proc.stdout)
+        except (ValueError, TypeError):
+            # An unparseable reply is a wrong step, not a harness error; the verifier rejects it.
+            step, usage = {"unparseable_reply": proc.stdout.strip()[:400]}, None
+        self.last_usage = usage
+        return step
+
+
 class OpenAICompatibleProtocolStepGenerator:
-    """Stdlib HTTPS JSON-object step generator for OpenAI / vLLM / SGLang servers."""
+    """Stdlib HTTPS JSON-object step generator for OpenAI / vLLM / SGLang servers.
+
+    Each call is a stateless HTTP request, so the whole prompt is prefilled on every call;
+    the reported `usage` reflects that.
+    """
 
     def __init__(
         self,
@@ -1376,33 +1502,27 @@ class OpenAICompatibleProtocolStepGenerator:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key if api_key is not None else os.environ.get("OPENAI_API_KEY", "")
         self.timeout_s = timeout_s
+        self.last_usage: dict[str, int] | None = None
+
+    def build_request_body(self, ctx: StepDecodeContext) -> dict[str, Any]:
+        request = build_step_request(ctx)
+        system_prompt = request.pop("system_prompt")
+        return {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": json.dumps(request)},
+            ],
+            "response_format": {"type": "json_object"},
+            "temperature": 0.2 if ctx.attempt_index == 0 else 0.4,
+            "seed": ctx.rng_seed,
+        }
 
     def propose_step(self, ctx: StepDecodeContext) -> dict[str, Any]:
+        self.last_usage = None
         if not self.api_key:
             raise RuntimeError("OPENAI_API_KEY must be set for live OpenAICompatibleProtocolStepGenerator")
-        prompt = json.dumps(
-            {
-                "protocol_id": ctx.protocol_id,
-                "step_index": ctx.step_index,
-                "well_volumes_nl": ctx.deck_state.well_volumes_nl,
-                "delta_error_prompt": ctx.delta_error_prompt if ctx.feedback_enabled else "",
-                "tabu_banned_hashes": sorted(ctx.tabu_banned_hashes),
-            }
-        )
-        req_body = json.dumps(
-            {
-                "model": self.model,
-                "messages": [
-                    {
-                        "role": "system",
-                        "content": "Emit a single valid JSON step object for stepbot.",
-                    },
-                    {"role": "user", "content": prompt},
-                ],
-                "response_format": {"type": "json_object"},
-                "temperature": 0.2 if ctx.attempt_index == 0 else 0.4,
-            }
-        ).encode("utf-8")
+        req_body = json.dumps(self.build_request_body(ctx)).encode("utf-8")
         http_req = urllib.request.Request(
             f"{self.base_url}/chat/completions",
             data=req_body,
@@ -1414,10 +1534,41 @@ class OpenAICompatibleProtocolStepGenerator:
         )
         with urllib.request.urlopen(http_req, timeout=self.timeout_s) as resp:
             raw = json.loads(resp.read().decode("utf-8"))
-        parsed = json.loads(raw["choices"][0]["message"]["content"])
-        if not isinstance(parsed, dict):
-            raise TypeError("LLM step generator must return a JSON object")
-        return parsed
+        step, _ = parse_step_reply(raw["choices"][0]["message"]["content"])
+        self.last_usage = _parse_usage(raw.get("usage"))
+        return step
+
+
+def _step_intent(step_intents: Sequence[str] | None, j: int) -> str:
+    if step_intents is None or not 0 <= j < len(step_intents):
+        return ""
+    return step_intents[j]
+
+
+class _TokenMeter:
+    """Calls a generator and sums the token usage it reports, if any."""
+
+    def __init__(self, generator: ProtocolStepGenerator) -> None:
+        self.generator = generator
+        self.calls = 0
+        self.measured_calls = 0
+        self.prompt_tokens = 0
+        self.completion_tokens = 0
+
+    def propose(self, ctx: StepDecodeContext) -> dict[str, Any]:
+        step = self.generator.propose_step(ctx)
+        self.calls += 1
+        usage = _parse_usage(getattr(self.generator, "last_usage", None))
+        if usage is not None:
+            self.measured_calls += 1
+            self.prompt_tokens += usage["prompt_tokens"]
+            self.completion_tokens += usage["completion_tokens"]
+        return step
+
+    @property
+    def measured(self) -> bool:
+        """True only when every generator call reported usage."""
+        return self.calls > 0 and self.measured_calls == self.calls
 
 
 @dataclass(frozen=True)
@@ -1442,6 +1593,10 @@ class TryAgainDecodeResult:
     tabu_repeats_blocked: int
     violations_encountered: tuple[dict[str, Any], ...] = field(default_factory=tuple)
     wall_clock_ms: float = 0.0
+    # "measured": every generator call reported token usage; "modeled": counts come from the
+    # decoder's prompt_tokens / tokens_per_step constants.
+    token_accounting: str = "modeled"
+    generator_calls: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -1454,8 +1609,8 @@ class StreamingDeckTryAgainDecoder:
         self,
         *,
         max_attempts: int = 5,
-        prompt_tokens: int = 1536,
-        tokens_per_step: int = 36,
+        prompt_tokens: int = MODELED_PROMPT_TOKENS,
+        tokens_per_step: int = MODELED_TOKENS_PER_STEP,
         verify_with_mock_checker: bool = True,
     ) -> None:
         if max_attempts < 1:
@@ -1464,6 +1619,20 @@ class StreamingDeckTryAgainDecoder:
         self.prompt_tokens = prompt_tokens
         self.tokens_per_step = tokens_per_step
         self.verify_with_mock_checker = verify_with_mock_checker
+
+    @staticmethod
+    def _token_fields(meter: _TokenMeter, prefill: int, decode: int, delta: int) -> dict[str, Any]:
+        """Measured generator usage when every call reported it, else the modeled counts."""
+        if meter.measured:
+            prefill, decode, delta = meter.prompt_tokens, meter.completion_tokens, 0
+        return {
+            "prefill_tokens": prefill,
+            "decode_tokens": decode,
+            "delta_feedback_tokens": delta,
+            "total_tokens": prefill + decode + delta,
+            "token_accounting": "measured" if meter.measured else "modeled",
+            "generator_calls": meter.calls,
+        }
 
     @staticmethod
     def apply_targeted_repair(
@@ -1497,13 +1666,17 @@ class StreamingDeckTryAgainDecoder:
         rng_seed: int = 0,
         postcondition_fn: Callable[[StreamingDeckState, Sequence[dict[str, Any]]], DeckStepViolation | None]
         | None = None,
+        task_description: str = "",
+        step_intents: Sequence[str] | None = None,
     ) -> TryAgainDecodeResult:
         """Decode step-by-step, aborting mid-stream on violation and rolling back to `j-1`."""
         t0 = time.perf_counter()
         init_deck = build_initial_deck_state(header_spec)
         tabu = TabuActionSet()
+        meter = _TokenMeter(generator)
 
-        # Prompt context is prefilled ONCE; KV prefix checkpoint tracks exact token boundary!
+        # Modeled accounting: the prompt is prefilled once and the checkpoint records the
+        # modeled token boundary. No KV cache is kept here.
         checkpoint = DeckPrefixCheckpoint(
             step_index=-1,
             kv_prefix_tokens=self.prompt_tokens,
@@ -1537,7 +1710,7 @@ class StreamingDeckTryAgainDecoder:
                     cand_step = pending_injected_steps.pop(0)
                 else:
                     if delta_prompt and attempt > 0 and j == resume_idx:
-                        total_delta_tokens += 20
+                        total_delta_tokens += MODELED_DELTA_FEEDBACK_TOKENS
 
                     cand_step = {}
                     for sub_draw in range(5):
@@ -1553,8 +1726,11 @@ class StreamingDeckTryAgainDecoder:
                             violations_at_checkpoint=viols_here,
                             tabu_banned_hashes=banned,
                             rng_seed=rng_seed + attempt * 991 + j * 37 + sub_draw,
+                            task_description=task_description,
+                            header_spec=header_spec,
+                            step_intent=_step_intent(step_intents, j),
                         )
-                        proposed = generator.propose_step(ctx)
+                        proposed = meter.propose(ctx)
                         h = canonical_action_hash(proposed)
                         if h in banned:
                             tabu.blocked_repeats += 1
@@ -1614,10 +1790,7 @@ class StreamingDeckTryAgainDecoder:
                         verified_steps=tuple(valid_steps),
                         compiled_python=py_src,
                         simulator_check_ok=sim_ok,
-                        prefill_tokens=self.prompt_tokens,
-                        decode_tokens=total_decode_tokens,
-                        delta_feedback_tokens=total_delta_tokens,
-                        total_tokens=self.prompt_tokens + total_decode_tokens + total_delta_tokens,
+                        **self._token_fields(meter, self.prompt_tokens, total_decode_tokens, total_delta_tokens),
                         wasted_tail_tokens_saved=wasted_tail_saved,
                         rollbacks_performed=rollbacks,
                         tabu_bans_count=tabu.total_bans,
@@ -1638,10 +1811,7 @@ class StreamingDeckTryAgainDecoder:
             verified_steps=tuple(valid_steps),
             compiled_python="",
             simulator_check_ok=False,
-            prefill_tokens=self.prompt_tokens,
-            decode_tokens=total_decode_tokens,
-            delta_feedback_tokens=total_delta_tokens,
-            total_tokens=self.prompt_tokens + total_decode_tokens + total_delta_tokens,
+            **self._token_fields(meter, self.prompt_tokens, total_decode_tokens, total_delta_tokens),
             wasted_tail_tokens_saved=wasted_tail_saved,
             rollbacks_performed=rollbacks,
             tabu_bans_count=tabu.total_bans,
@@ -1661,9 +1831,12 @@ class StreamingDeckTryAgainDecoder:
         max_attempts: int,
         feedback_enabled: bool,
         rng_seed: int = 0,
+        task_description: str = "",
+        step_intents: Sequence[str] | None = None,
     ) -> TryAgainDecodeResult:
         """Whole-protocol non-streaming baseline (`pass_at_1`, `naive_resampling`, `full_redecode`)."""
         t0 = time.perf_counter()
+        meter = _TokenMeter(generator)
         total_prefill = 0
         total_decode = 0
         total_delta = 0
@@ -1692,8 +1865,11 @@ class StreamingDeckTryAgainDecoder:
                     violations_at_checkpoint=prior_v,
                     tabu_banned_hashes=frozenset(),
                     rng_seed=rng_seed + attempt * 991 + j * 37,
+                    task_description=task_description,
+                    header_spec=header_spec,
+                    step_intent=_step_intent(step_intents, j),
                 )
-                step_obj = generator.propose_step(ctx)
+                step_obj = meter.propose(ctx)
                 cand_steps.append(step_obj)
                 if first_viol is None:
                     ok, nxt_deck, viol = verify_and_apply_step(sim_deck, step_obj, j)
@@ -1719,10 +1895,7 @@ class StreamingDeckTryAgainDecoder:
                     verified_steps=tuple(cand_steps),
                     compiled_python=py_src,
                     simulator_check_ok=sim_ok,
-                    prefill_tokens=total_prefill,
-                    decode_tokens=total_decode,
-                    delta_feedback_tokens=total_delta,
-                    total_tokens=total_prefill + total_decode + total_delta,
+                    **self._token_fields(meter, total_prefill, total_decode, total_delta),
                     wasted_tail_tokens_saved=0,
                     rollbacks_performed=0,
                     tabu_bans_count=0,
@@ -1734,8 +1907,8 @@ class StreamingDeckTryAgainDecoder:
             all_viols.append(first_viol.to_dict())
             if feedback_enabled:
                 viols_by_step.setdefault(first_viol.step_index, []).append(first_viol)
-                history_tokens += step_tokens + 96
-                total_delta += 96
+                history_tokens += step_tokens + MODELED_FULL_REDECODE_FEEDBACK_TOKENS
+                total_delta += MODELED_FULL_REDECODE_FEEDBACK_TOKENS
 
         return TryAgainDecodeResult(
             protocol_id=protocol_id,
@@ -1746,10 +1919,7 @@ class StreamingDeckTryAgainDecoder:
             verified_steps=(),
             compiled_python="",
             simulator_check_ok=False,
-            prefill_tokens=total_prefill,
-            decode_tokens=total_decode,
-            delta_feedback_tokens=total_delta,
-            total_tokens=total_prefill + total_decode + total_delta,
+            **self._token_fields(meter, total_prefill, total_decode, total_delta),
             wasted_tail_tokens_saved=0,
             rollbacks_performed=0,
             tabu_bans_count=0,
@@ -1814,7 +1984,7 @@ class StreamingDeckTryAgainDecoder:
                     viols_log.append(viol.to_dict())
                     tail_saved += len(work_queue) * self.tokens_per_step
                     tabu.add_ban(checkpoint.checkpoint_key, viol)
-                    delta_toks += 20
+                    delta_toks += MODELED_DELTA_FEEDBACK_TOKENS
                     live_deck = checkpoint.deck_state.clone()
                     valid_steps = list(checkpoint.verified_steps)
                     repaired_seq = self.apply_targeted_repair(viol, live_deck)
@@ -1879,8 +2049,22 @@ class StreamingDeckTryAgainDecoder:
 
 
 # ---------------------------------------------------------------------------
-# Reproducible Multi-Scenario Benchmark (`> +50%` Solve Lift & `> 5x` Token Savings)
+# Try-Again@5 Benchmark Harness (scripted policy by default; `--generator-cmd` for a model)
 # ---------------------------------------------------------------------------
+
+# Inputs of the scripted benchmark policy. The scripted pass rates follow from these values;
+# they are not measurements of a decoder or a model.
+SCRIPTED_FAULT_TASK_RATE: float = 11 / 20  # tasks with `idx % 20 >= 9` carry planted faults
+SCRIPTED_BLIND_RESAMPLE_SUCCESS_P: float = 0.28
+SCRIPTED_SECONDARY_FAULT_P: float = 0.50
+
+SCRIPTED_POLICY_DISCLAIMER = (
+    "Harness check with a scripted policy, not a decoder or a model. Pass rates are fixed by "
+    "scripted inputs: 55% of tasks carry planted faults, blind resampling returns the gold step "
+    "with probability 0.28 per faulted step, and the policy returns the gold step whenever "
+    "verifier feedback is present. Token counts are modeled as 1536 prompt tokens + 36 per step; "
+    "no KV cache is kept or measured."
+)
 
 
 @dataclass(frozen=True)
@@ -1891,6 +2075,21 @@ class BenchmarkProtocolTask:
     header_spec: dict[str, Any]
     gold_steps: tuple[dict[str, Any], ...]
     faulty_steps_by_idx: dict[int, list[dict[str, Any]]]
+
+    @property
+    def step_intents(self) -> tuple[str, ...]:
+        """English rendering of each gold step, given to a live generator as the step intent."""
+        return tuple(describe_step_object(s) for s in self.gold_steps)
+
+    @property
+    def task_description(self) -> str:
+        """English task statement for a live generator (header details are in `header_spec`)."""
+        steps = "; ".join(f"{i + 1}. {d}" for i, d in enumerate(self.step_intents))
+        return (
+            f"Write the {len(self.gold_steps)}-step stepbot protocol '{self.protocol_id}'. "
+            f"Labware, modules, pipettes and liquids are declared in header_spec. "
+            f"Steps in order: {steps}."
+        )
 
 
 def build_stepbot_try_again_benchmark_tasks(n_tasks: int = 40) -> list[BenchmarkProtocolTask]:
@@ -1977,7 +2176,7 @@ def build_stepbot_try_again_benchmark_tasks(n_tasks: int = 40) -> list[Benchmark
         else:
             gold.append({"mix": {"pipette": "left", "well": "plate:A1", "volume": 45.0, "reps": 3}})
 
-        # Realistic coupled LLM errors on 55% of protocols (idx % 20 >= 9):
+        # Planted faults on 55% of protocols (idx % 20 >= 9), used only by the scripted policy:
         #   Stage 1 (step 1..3): filter-tip 200 uL cap violation (250 uL on p300) + secondary tip omission
         #   Stage 2 (step 7..9): PCR well overfill / source dead-volume violation
         #   Stage 3 (step 11..13): reagent switch with `new_tip='never'` hazard
@@ -2045,8 +2244,13 @@ def build_stepbot_try_again_benchmark_tasks(n_tasks: int = 40) -> list[Benchmark
     return tasks
 
 
-class CalibratedBenchmarkStepGenerator(ProtocolStepGenerator):
-    """Benchmark LLM policy modeling Pass@1, blind resampling, and diagnostic Try-Again repair."""
+class ScriptedBenchmarkStepGenerator(ProtocolStepGenerator):
+    """Scripted benchmark policy that exercises the harness; it is not a model.
+
+    Attempt 0 emits the planted fault. Without feedback it returns the gold step with
+    probability `SCRIPTED_BLIND_RESAMPLE_SUCCESS_P`; with verifier feedback it returns the gold
+    step (after at most one secondary fault), so feedback regimes converge by construction.
+    """
 
     def __init__(self, tasks: Sequence[BenchmarkProtocolTask]) -> None:
         self._by_id = {t.protocol_id: t for t in tasks}
@@ -2070,8 +2274,8 @@ class CalibratedBenchmarkStepGenerator(ProtocolStepGenerator):
         if not ctx.feedback_enabled:
             if ctx.attempt_index == 0:
                 return copy.deepcopy(fault_list[0])
-            # Blind temperature resampling without verifier diagnostics: 28% chance per faulted step
-            if rng.random() < 0.28:
+            # Scripted blind resampling: gold with a fixed probability per faulted step
+            if rng.random() < SCRIPTED_BLIND_RESAMPLE_SUCCESS_P:
                 return gold_step
             return copy.deepcopy(rng.choice(fault_list))
 
@@ -2085,20 +2289,61 @@ class CalibratedBenchmarkStepGenerator(ProtocolStepGenerator):
             second_cand = copy.deepcopy(fault_list[1])
             if canonical_action_hash(second_cand) in ctx.tabu_banned_hashes:
                 return gold_step
-            # 50% of repairs hit the secondary `new_tip='never'` mistake on first fix before converging
-            if rng.random() < 0.50:
+            # Scripted: some first repairs hit the secondary `new_tip='never'` fault before converging
+            if rng.random() < SCRIPTED_SECONDARY_FAULT_P:
                 return second_cand
         return gold_step
 
 
-def run_try_again_decoder_benchmark(n_tasks: int = 40, seed: int = 2026) -> dict[str, Any]:
-    """Run full comparison of Pass@1, Naive@5, Full-Redecode@5, and Streaming Prefix-Rollback@5."""
+def _final_state_signature(
+    header_spec: Mapping[str, Any], steps: Sequence[dict[str, Any]]
+) -> tuple[Any, ...] | None:
+    """Well volumes and module states after replaying `steps`, or None if any step fails."""
+    deck = build_initial_deck_state(header_spec)
+    for j, step in enumerate(steps):
+        ok, nxt, _ = verify_and_apply_step(deck, step, j)
+        if not ok:
+            return None
+        deck = nxt
+    return (
+        tuple(sorted((w, v) for w, v in deck.well_volumes_nl.items() if v)),
+        tuple(
+            sorted((a, m.lid_open, m.latch_closed, m.shaking_rpm) for a, m in deck.modules.items())
+        ),
+    )
+
+
+def matches_gold_final_state(task: BenchmarkProtocolTask, steps: Sequence[dict[str, Any]]) -> bool:
+    """True when `steps` leave the deck in the same final state as the task's gold steps.
+
+    A verifier-clean protocol that does the wrong thing (for example only comments) does not
+    count as a pass. The check runs after decoding and is never shown to the generator.
+    """
+    got = _final_state_signature(task.header_spec, steps)
+    return got is not None and got == _final_state_signature(task.header_spec, task.gold_steps)
+
+
+def run_try_again_decoder_benchmark(
+    n_tasks: int = 40,
+    seed: int = 2026,
+    *,
+    generator: ProtocolStepGenerator | None = None,
+    policy: str = "scripted",
+) -> dict[str, Any]:
+    """Run Pass@1, Naive@5, Full-Redecode@5, and Streaming Prefix-Rollback@5 on `n_tasks` tasks.
+
+    With `generator=None` the scripted policy is used and the report is a harness check, not
+    a measurement. Pass a live generator (and a `policy` label) to measure a model.
+    """
     tasks = build_stepbot_try_again_benchmark_tasks(n_tasks=n_tasks)
-    generator = CalibratedBenchmarkStepGenerator(tasks)
+    scripted = generator is None
+    gen: ProtocolStepGenerator = ScriptedBenchmarkStepGenerator(tasks) if generator is None else generator
+    if scripted:
+        policy = "scripted"
     decoder = StreamingDeckTryAgainDecoder(
         max_attempts=5,
-        prompt_tokens=1536,
-        tokens_per_step=36,
+        prompt_tokens=MODELED_PROMPT_TOKENS,
+        tokens_per_step=MODELED_TOKENS_PER_STEP,
         verify_with_mock_checker=True,
     )
 
@@ -2108,107 +2353,156 @@ def run_try_again_decoder_benchmark(n_tasks: int = 40, seed: int = 2026) -> dict
         "full_redecode_try_again_at_5": [],
         "streaming_prefix_rollback_at_5": [],
     }
+    baselines = (
+        ("pass_at_1", 1, False),
+        ("naive_resampling_at_5", 5, False),
+        ("full_redecode_try_again_at_5", 5, True),
+    )
     for idx, t in enumerate(tasks):
         s_i = seed + idx * 101
         n_steps = len(t.gold_steps)
-        by_mode["pass_at_1"].append(
-            decoder.decode_whole_protocol_baseline(
-                t.protocol_id,
-                t.header_spec,
-                n_steps,
-                generator,
-                mode="pass_at_1",
-                max_attempts=1,
-                feedback_enabled=False,
-                rng_seed=s_i,
+        prompt_kw: dict[str, Any] = {
+            "task_description": t.task_description,
+            "step_intents": t.step_intents,
+        }
+        for mode, k, feedback in baselines:
+            by_mode[mode].append(
+                decoder.decode_whole_protocol_baseline(
+                    t.protocol_id,
+                    t.header_spec,
+                    n_steps,
+                    gen,
+                    mode=mode,
+                    max_attempts=k,
+                    feedback_enabled=feedback,
+                    rng_seed=s_i,
+                    **prompt_kw,
+                )
             )
-        )
-        by_mode["naive_resampling_at_5"].append(
-            decoder.decode_whole_protocol_baseline(
-                t.protocol_id,
-                t.header_spec,
-                n_steps,
-                generator,
-                mode="naive_resampling_at_5",
-                max_attempts=5,
-                feedback_enabled=False,
-                rng_seed=s_i,
-            )
-        )
-        by_mode["full_redecode_try_again_at_5"].append(
-            decoder.decode_whole_protocol_baseline(
-                t.protocol_id,
-                t.header_spec,
-                n_steps,
-                generator,
-                mode="full_redecode_try_again_at_5",
-                max_attempts=5,
-                feedback_enabled=True,
-                rng_seed=s_i,
-            )
-        )
         by_mode["streaming_prefix_rollback_at_5"].append(
             decoder.decode_streaming_with_rollback(
                 t.protocol_id,
                 t.header_spec,
                 n_steps,
-                generator,
+                gen,
                 rng_seed=s_i,
+                **prompt_kw,
             )
         )
 
+    # A pass needs the verifier and simulator to accept the protocol AND the gold final state.
+    passed: dict[str, list[bool]] = {
+        m_name: [r.solved and matches_gold_final_state(t, r.verified_steps) for r, t in zip(runs, tasks)]
+        for m_name, runs in by_mode.items()
+    }
+
     summaries: dict[str, dict[str, Any]] = {}
     for m_name, runs in by_mode.items():
-        solved = sum(1 for r in runs if r.solved)
+        n_passed = sum(passed[m_name])
+        n = max(1, len(runs))
+        accountings = sorted({r.token_accounting for r in runs})
         summaries[m_name] = {
             "n_protocols": len(runs),
-            "n_solved": solved,
-            "solve_rate_pct": round(100.0 * solved / max(1, len(runs)), 2),
-            "mean_attempts": round(sum(r.attempts_used for r in runs) / max(1, len(runs)), 3),
-            "mean_prefill_tokens": round(sum(r.prefill_tokens for r in runs) / max(1, len(runs)), 2),
-            "mean_decode_tokens": round(sum(r.decode_tokens for r in runs) / max(1, len(runs)), 2),
-            "mean_total_tokens": round(sum(r.total_tokens for r in runs) / max(1, len(runs)), 2),
-            "total_wasted_tail_tokens_saved": sum(r.wasted_tail_tokens_saved for r in runs),
+            "n_verifier_accepted": sum(1 for r in runs if r.solved),
+            "n_passed": n_passed,
+            "pass_rate_pct": round(100.0 * n_passed / n, 2),
+            "mean_attempts": round(sum(r.attempts_used for r in runs) / n, 3),
+            "mean_generator_calls": round(sum(r.generator_calls for r in runs) / n, 2),
+            "token_accounting": accountings[0] if len(accountings) == 1 else "mixed",
+            "mean_prefill_tokens": round(sum(r.prefill_tokens for r in runs) / n, 2),
+            "mean_decode_tokens": round(sum(r.decode_tokens for r in runs) / n, 2),
+            "mean_total_tokens": round(sum(r.total_tokens for r in runs) / n, 2),
+            "total_wasted_tail_tokens_saved_modeled": sum(r.wasted_tail_tokens_saved for r in runs),
             "total_rollbacks": sum(r.rollbacks_performed for r in runs),
             "total_tabu_bans": sum(r.tabu_bans_count for r in runs),
         }
 
-    p1_pct = float(summaries["pass_at_1"]["solve_rate_pct"])
-    stream_pct = float(summaries["streaming_prefix_rollback_at_5"]["solve_rate_pct"])
-    rel_gain_pct = ((stream_pct - p1_pct) / max(1e-6, p1_pct)) * 100.0
+    regime_accountings = {str(v["token_accounting"]) for v in summaries.values()}
+    token_accounting = regime_accountings.pop() if len(regime_accountings) == 1 else "mixed"
 
-    # Token savings on repaired protocols (those failing Pass@1) AND overall retry overhead savings:
-    failed_p1_indices = [i for i, r in enumerate(by_mode["pass_at_1"]) if not r.solved]
-    n_steps_bench = len(tasks[0].gold_steps) if tasks else 16
-    baseline_1pass_tokens = decoder.prompt_tokens + n_steps_bench * decoder.tokens_per_step
-    full_retry_overhead = sum(
-        max(0, by_mode["full_redecode_try_again_at_5"][i].total_tokens - baseline_1pass_tokens)
-        for i in failed_p1_indices
-    )
-    stream_retry_overhead = sum(
-        max(1, by_mode["streaming_prefix_rollback_at_5"][i].total_tokens - baseline_1pass_tokens)
-        for i in failed_p1_indices
-    )
-    retry_token_savings_x = full_retry_overhead / max(1, stream_retry_overhead)
+    # Retry-token overhead on tasks that fail Pass@1, relative to that task's Pass@1 cost.
+    failed_p1_indices = [i for i, ok in enumerate(passed["pass_at_1"]) if not ok]
 
-    repaired_total_ratio_x = (
-        sum(by_mode["full_redecode_try_again_at_5"][i].total_tokens for i in failed_p1_indices)
-        / max(1, sum(by_mode["streaming_prefix_rollback_at_5"][i].total_tokens for i in failed_p1_indices))
-    )
+    def _overhead(mode: str, floor: int) -> int:
+        return sum(
+            max(floor, by_mode[mode][i].total_tokens - by_mode["pass_at_1"][i].total_tokens)
+            for i in failed_p1_indices
+        )
 
-    return {
-        "schema": "stepbot-try-again-decoder-bench/v1",
+    full_retry_overhead = _overhead("full_redecode_try_again_at_5", 0)
+    stream_retry_overhead = _overhead("streaming_prefix_rollback_at_5", 1)
+    repaired_total_ratio_x = sum(
+        by_mode["full_redecode_try_again_at_5"][i].total_tokens for i in failed_p1_indices
+    ) / max(1, sum(by_mode["streaming_prefix_rollback_at_5"][i].total_tokens for i in failed_p1_indices))
+
+    naive = summaries["naive_resampling_at_5"]
+    stream = summaries["streaming_prefix_rollback_at_5"]
+    gap_pts = float(stream["pass_rate_pct"]) - float(naive["pass_rate_pct"])
+    stream_tokens_le_naive = float(stream["mean_total_tokens"]) <= float(naive["mean_total_tokens"])
+    criterion_applies = (not scripted) and token_accounting == "measured"
+    report: dict[str, Any] = {
+        "schema": "stepbot-try-again-decoder-bench/v2",
+        "policy": policy,
+        "is_model_measurement": not scripted,
+        "token_accounting": token_accounting,
+        "n_tasks": len(tasks),
+        "seed": seed,
         "regimes": summaries,
-        "headline": {
-            "pass_at_1_solve_rate_pct": p1_pct,
-            "naive_resampling_at_5_solve_rate_pct": summaries["naive_resampling_at_5"]["solve_rate_pct"],
-            "full_redecode_at_5_solve_rate_pct": summaries["full_redecode_try_again_at_5"]["solve_rate_pct"],
-            "streaming_prefix_rollback_at_5_solve_rate_pct": stream_pct,
-            "relative_solve_rate_gain_pct": round(rel_gain_pct, 2),
-            "retry_overhead_token_savings_x": round(retry_token_savings_x, 2),
-            "repaired_protocol_total_token_savings_x": round(repaired_total_ratio_x, 2),
+        "summary": {
+            "pass_at_1_pass_rate_pct": summaries["pass_at_1"]["pass_rate_pct"],
+            "naive_resampling_at_5_pass_rate_pct": naive["pass_rate_pct"],
+            "full_redecode_at_5_pass_rate_pct": summaries["full_redecode_try_again_at_5"]["pass_rate_pct"],
+            "streaming_prefix_rollback_at_5_pass_rate_pct": stream["pass_rate_pct"],
+            "retry_overhead_token_ratio_x": round(full_retry_overhead / max(1, stream_retry_overhead), 2),
+            "repaired_protocol_total_token_ratio_x": round(repaired_total_ratio_x, 2),
+        },
+        # Streaming rollback stays a headline claim only if, with a real model and measured
+        # tokens, Streaming@5 beats Naive@5 by >= 5 points at equal or lower mean total tokens.
+        "streaming_rollback_criterion": {
+            "applies": criterion_applies,
+            "streaming_minus_naive_pts": round(gap_pts, 2),
+            "streaming_tokens_le_naive": stream_tokens_le_naive,
+            "passes": (gap_pts >= 5.0 and stream_tokens_le_naive) if criterion_applies else None,
         },
     }
+    if scripted:
+        report["disclaimer"] = SCRIPTED_POLICY_DISCLAIMER
+        report["scripted_inputs"] = {
+            "fault_task_rate": SCRIPTED_FAULT_TASK_RATE,
+            "blind_resample_success_p": SCRIPTED_BLIND_RESAMPLE_SUCCESS_P,
+            "secondary_fault_p": SCRIPTED_SECONDARY_FAULT_P,
+            "repair_behaviour": "returns the gold step whenever verifier feedback is present",
+        }
+    if token_accounting != "measured":
+        report["modeled_token_constants"] = {
+            "prompt_tokens": MODELED_PROMPT_TOKENS,
+            "tokens_per_step": MODELED_TOKENS_PER_STEP,
+            "streaming_delta_feedback_tokens": MODELED_DELTA_FEEDBACK_TOKENS,
+            "full_redecode_feedback_tokens": MODELED_FULL_REDECODE_FEEDBACK_TOKENS,
+        }
+    return report
+
+
+def format_benchmark_report(bench: Mapping[str, Any]) -> str:
+    """One-line human summary that states what the numbers measure."""
+    sm = bench["summary"]
+    rates = (
+        f"Pass@1={sm['pass_at_1_pass_rate_pct']:.1f}% | "
+        f"Naive@5={sm['naive_resampling_at_5_pass_rate_pct']:.1f}% | "
+        f"FullRedecode@5={sm['full_redecode_at_5_pass_rate_pct']:.1f}% | "
+        f"Streaming@5={sm['streaming_prefix_rollback_at_5_pass_rate_pct']:.1f}%"
+    )
+    if not bench["is_model_measurement"]:
+        return (
+            f"[Try-Again@5 harness check | scripted policy, not a model] {rates}\n"
+            f"{bench['disclaimer']}"
+        )
+    crit = bench["streaming_rollback_criterion"]
+    return (
+        f"[Try-Again@5 | policy={bench['policy']} | tokens {bench['token_accounting']}] {rates} | "
+        f"Streaming-Naive={crit['streaming_minus_naive_pts']:+.1f} pts | "
+        f"streaming tokens <= naive: {crit['streaming_tokens_le_naive']}"
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -2219,8 +2513,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--benchmark",
         action="store_true",
-        help="Run reproducible 40-protocol Try-Again@5 benchmark.",
+        help="Run the 40-protocol Try-Again@5 benchmark harness (scripted policy unless --generator-cmd).",
     )
+    parser.add_argument(
+        "--generator-cmd",
+        type=str,
+        default="",
+        help=(
+            "Local command run once per step: reads the JSON step request on stdin and prints a "
+            'JSON step, or {"step": {...}, "usage": {"prompt_tokens": N, "completion_tokens": M}}.'
+        ),
+    )
+    parser.add_argument("--generator-timeout", type=float, default=600.0, help="Seconds per generator call.")
+    parser.add_argument("--n-tasks", type=int, default=40, help="Number of benchmark tasks.")
+    parser.add_argument("--seed", type=int, default=2026, help="Benchmark seed.")
+    parser.add_argument("--output", type=str, default="", help="Write the JSON benchmark report to this path.")
     parser.add_argument(
         "--repair-file",
         type=str,
@@ -2244,23 +2551,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             print(
                 f"[Stepbot Repair] solved={res.solved} in {res.attempts_used} tries | "
-                f"rollbacks={res.rollbacks_performed} | tail_tokens_saved={res.wasted_tail_tokens_saved}"
+                f"rollbacks={res.rollbacks_performed} | modeled tail tokens saved={res.wasted_tail_tokens_saved}"
             )
         return 0 if res.solved else 1
 
-    bench = run_try_again_decoder_benchmark(n_tasks=40, seed=2026)
+    live: ProtocolStepGenerator | None = None
+    policy = "scripted"
+    if args.generator_cmd:
+        live = CommandProtocolStepGenerator(args.generator_cmd, timeout_s=args.generator_timeout)
+        policy = f"command:{args.generator_cmd}"
+    bench = run_try_again_decoder_benchmark(
+        n_tasks=args.n_tasks, seed=args.seed, generator=live, policy=policy
+    )
+    if args.output:
+        with open(args.output, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(bench, indent=2) + "\n")
     if args.json:
         print(json.dumps(bench, indent=2))
     else:
-        hl = bench["headline"]
-        print(
-            f"[Stepbot Streaming Try-Again@5] "
-            f"Pass@1={hl['pass_at_1_solve_rate_pct']:.1f}% -> "
-            f"Naive@5={hl['naive_resampling_at_5_solve_rate_pct']:.1f}% -> "
-            f"Streaming Prefix-Rollback@5={hl['streaming_prefix_rollback_at_5_solve_rate_pct']:.1f}% "
-            f"(+{hl['relative_solve_rate_gain_pct']:.1f}% relative solve-rate gain | "
-            f"{hl['retry_overhead_token_savings_x']:.2f}x retry-token savings)"
-        )
+        print(format_benchmark_report(bench))
     return 0
 
 

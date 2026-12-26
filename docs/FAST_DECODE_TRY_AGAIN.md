@@ -1,6 +1,6 @@
 # Step-Level Streaming Deck-Checkpoint `Try-Again@5` Compiler & Decoder
 
-`src/stepbot/try_again_decoder.py` (`python -m stepbot.try_again_decoder`) implements fast decode-time formal verification, $O(1)$ simulated deck & KV-prefix rollback, and Tabu counterexample-masked self-correction (`K <= 5`) for Opentrons Python API v2 and `stepbot` YAML/JSON liquid-handling protocols.
+`src/stepbot/try_again_decoder.py` (`python -m stepbot.try_again_decoder`) implements decode-time formal verification at step boundaries, simulated deck-state rollback to the last verified step, and Tabu counterexample-masked self-correction (`K <= 5`) for Opentrons Python API v2 and `stepbot` YAML/JSON liquid-handling protocols.
 
 ---
 
@@ -19,34 +19,66 @@ Rather than waiting for an LLM to emit an entire 10–30 step protocol before di
 
 ---
 
-## 2. $O(1)$ Deck + KV Prefix Rollback & Tabu Action Masking
+## 2. Deck-State Prefix Rollback & Tabu Action Masking
 
 When step $j$ triggers a `DeckStepViolation`:
-1. **Mid-Decode Abort**: Generation halts immediately at step $j$, saving $100\%$ of tail tokens for steps $j+1 \dots N-1$.
-2. **`DeckPrefixCheckpoint` Rollback**: Restores `(kv_prefix_tokens, deck_state, verified_steps)` to step $j-1$ in $O(1)$ (`0` prompt re-prefill tokens, `0` re-decoding of valid prefix steps $0 \dots j-1$).
-3. **`TabuActionSet`**: Records `(checkpoint_key, canonical_action_hash(s_j))` in a per-checkpoint Tabu ban set and emits a compact `delta_error_prompt` (`~20` tokens) so tries `2..5` perform non-repeating guided tree repair.
+1. **Mid-Decode Abort**: Generation halts at step $j$; steps $j+1 \dots N-1$ are not requested from the generator.
+2. **`DeckPrefixCheckpoint` Rollback**: Restores `(deck_state, verified_steps)` to step $j-1$, so the valid prefix steps $0 \dots j-1$ are kept rather than re-generated.
+3. **`TabuActionSet`**: Records `(checkpoint_key, canonical_action_hash(s_j))` in a per-checkpoint Tabu ban set and emits a compact `delta_error_prompt` so tries `2..5` do not repeat a refuted step.
 4. **Verified Lowering**: Compiles repaired protocols directly to Opentrons Python API v2 code verified by `stepbot.checker.check_protocol_source`.
+
+No KV cache is kept. The checkpoint's `kv_prefix_tokens` is a modeled token offset, and the bundled live generators (`CommandProtocolStepGenerator`, `OpenAICompatibleProtocolStepGenerator`) make one stateless call per step, so every call re-sends the whole prompt. A real prefix-cache rollback would need a serving stack that exposes it.
 
 ---
 
-## 3. Reproducible Benchmark (`40` Diverse Multi-Step Protocols)
+## 3. Benchmark Harness (`40` Multi-Step Protocols)
 
-Run via `python -m stepbot.try_again_decoder --benchmark`:
+### 3.1 Scripted-policy harness check (not a model)
 
-| Decode Regime | Verified Solve Rate | Relative Gain vs `Pass@1` | Mean Total Tokens | Repaired-Protocol Token Savings |
-| :--- | :---: | :---: | :---: | :---: |
-| `Pass@1` (`K=1`) | `45.00%` | — | `2,112.0` | — |
-| `NaiveResampling@5` (blind sampling) | `52.50%` | `+16.67%` | `6,336.0` | — |
-| `FullRedecode Try-Again@5` | `100.00%` | `+122.22%` | `10,176.0` | `1.00x` |
-| **`Streaming Prefix-Rollback Try-Again@5`** | **`100.00%`** | **`+122.22%`** | **`2,222.6`** | **`7.25x` total (`72.91x` retry overhead)** |
+`python -m stepbot.try_again_decoder --benchmark` with no `--generator-cmd` runs `ScriptedBenchmarkStepGenerator`. It is a scripted policy that exercises the loop, the verifier and the rollback. It is not a decoder or a model, and its pass rates are **inputs, not results**:
+
+- **Fault rate (55%)**: faults are planted only when `idx % 20 >= 9`, so 9 of every 20 tasks are fault-free. This sets Pass@1 to 45%.
+- **Blind resampling success (0.28)**: without feedback the policy returns the gold step with probability 0.28 per faulted step. This sets Naive@5 to 52.5%.
+- **Repair behaviour**: with verifier feedback the policy returns the gold step (after at most one secondary fault), so both feedback regimes reach 100% by construction.
+- **Token counts are modeled**: 1536 prompt tokens + 36 per step (+20 per streaming delta, +96 per full-redecode feedback round). The token ratios below are arithmetic on these constants.
+
+| Regime (scripted policy) | Pass rate | Mean modeled tokens |
+| :--- | :---: | :---: |
+| `Pass@1` (`K=1`) | `45.0%` | `2,112.0` |
+| `NaiveResampling@5` (no feedback) | `52.5%` | `6,336.0` |
+| `FullRedecode Try-Again@5` | `100.0%` | `10,176.0` |
+| `Streaming Prefix-Rollback Try-Again@5` | `100.0%` | `2,222.6` |
+
+These rows only confirm that the harness wires the regimes together correctly. They are not solve rates and make no claim about any model.
+
+### 3.2 Measuring a real model (`--generator-cmd`)
+
+```bash
+python -m stepbot.try_again_decoder --benchmark \
+    --generator-cmd "python my_local_model_step.py" \
+    --output benchmarks/try_again_<model>_report.json
+```
+
+The command runs once per step, mirroring `stepbot.draft.CommandGenerator`. It reads a JSON request on stdin with `task_description`, `header_spec`, `step_index`, `step_intent` (an English rendering of the intended step from `stepbot.describe`), `prefix_steps`, `well_volumes_ul`, `attempt_index`, `verifier_feedback`, `tabu_banned_hashes`, `rng_seed` and `system_prompt`. It prints either a bare JSON step or `{"step": {...}, "usage": {"prompt_tokens": N, "completion_tokens": M}}`.
+
+A run counts as a pass only when the verifier and mock checker accept the protocol **and** replaying its steps leaves the same well volumes and module states as the task's gold steps (`matches_gold_final_state`). That check runs after decoding and is never shown to the generator, so a model that emits verifier-clean but wrong steps (for example only comments) does not pass.
+
+When every call reports `usage`, the report has `"token_accounting": "measured"` and token columns are summed from the reported usage; otherwise it says `"modeled"` and falls back to the constants above.
+
+**Criterion for the streaming-rollback claim**: the report's `streaming_rollback_criterion` checks whether, with a real model and measured tokens, Streaming@5 is at least 5 points above Naive@5 at equal or lower mean total tokens. If it fails, rollback should be treated as an internal utility rather than a headline result.
+
+No real-model report is committed yet; running one needs a local 7-14B model on a GPU.
 
 ---
 
 ## 4. CLI Usage
 
 ```bash
-# Run the 40-protocol reproducible benchmark
+# Scripted-policy harness check (not a model measurement)
 python -m stepbot.try_again_decoder --benchmark
+
+# Measure a local model on the 40 tasks and write a JSON report
+python -m stepbot.try_again_decoder --benchmark --generator-cmd "<command>" --output report.json
 
 # Repair a faulty YAML or JSON protocol in <= 5 streaming rollback tries
 python -m stepbot.try_again_decoder --repair-file path/to/protocol.yaml --json
